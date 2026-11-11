@@ -93,7 +93,7 @@ const CrachaConsulta = () => {
   const brand = employee.brand || 'pernambucana';
   const brandTitle = brand === 'autogeral' ? 'AUTO GERAL' : 'PERNAMBUCANA';
   const brandSubtitle = brand === 'autogeral' ? 'PEÇAS E SERVIÇOS' : 'PEÇAS, RETÍFICA E TORNEADORA';
-  const logoSrc = brand === 'autogeral' ? '/assets/logo-autogeral.jpg' : '/assets/logo-pernambucana.jpg';
+  const logoSrc = brand === 'autogeral' ? '/assets/logo-autogeral.jpg' : '/assets/logo-pernambucana-white.png';
 
   const treinamentos = getFuncionarioTreinamentos(employee);
   const realizados = treinamentos.filter(t => t.status === 'realizado');
@@ -111,16 +111,12 @@ const CrachaConsulta = () => {
     <div style={{ minHeight: '100vh', background: '#090d16', color: '#f8fafc', fontFamily: 'Inter, system-ui, -apple-system, sans-serif', paddingBottom: '40px' }}>
       
       {/* Top Header */}
-      <header style={{ background: '#16325B', borderBottom: '1px solid rgba(255,255,255,0.1)', padding: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column' }}>
+      <header style={{ background: '#16325B', borderBottom: '1px solid rgba(255,255,255,0.1)', padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <img 
           src={logoSrc} 
           alt={brandTitle} 
-          style={{ height: '36px', borderRadius: brand === 'autogeral' ? '6px' : '0', marginBottom: '6px' }} 
+          style={{ height: '36px', maxWidth: '240px', objectFit: 'contain' }} 
         />
-        <h1 style={{ margin: 0, fontSize: '15px', fontWeight: '800', letterSpacing: '0.8px', color: '#ffffff' }}>
-          {brandTitle}
-        </h1>
-        <span style={{ fontSize: '11px', opacity: 0.85, color: '#e2e8f0' }}>{brandSubtitle}</span>
       </header>
 
       {/* Main Container */}

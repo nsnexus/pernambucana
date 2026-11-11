@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { doc, updateDoc } from 'firebase/firestore';
@@ -160,7 +161,209 @@ const CrachaModal = ({ isOpen, onClose, employee, brand, onEmployeeUpdated }) =>
   };
 
   const brandTitle = brand === 'autogeral' ? 'AUTO GERAL' : 'PERNAMBUCANA';
-  const brandSubtitle = brand === 'autogeral' ? 'PEÇAS E SERVIÇOS' : 'PEÇAS, RETÍFICA E TORNEADORA';
+  const logoSrc = brand === 'autogeral' ? '/assets/logo-autogeral.jpg' : '/assets/logo-pernambucana-white.png';
+
+  const renderFrente = () => (
+    <div className="cracha-card cracha-frente" style={{
+      width: '240px',
+      height: '380px',
+      background: '#ffffff',
+      color: '#1e293b',
+      borderRadius: '14px',
+      boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
+      border: '1px solid #cbd5e1',
+      display: 'flex',
+      flexDirection: 'column',
+      overflow: 'hidden',
+      position: 'relative',
+      fontFamily: "'Inter', sans-serif"
+    }}>
+      {/* Top Bar / Header com Logomarca Branca */}
+      <div style={{ background: '#16325B', color: '#ffffff', padding: '8px 10px', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '36px' }}>
+        <img 
+          src={logoSrc} 
+          alt={brandTitle} 
+          style={{ maxHeight: '24px', maxWidth: '180px', objectFit: 'contain' }} 
+        />
+      </div>
+
+      {/* Body Content */}
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '12px 10px 8px', justifyContent: 'space-between' }}>
+        
+        {/* Foto 3x4 */}
+        <div style={{
+          width: '80px',
+          height: '100px',
+          borderRadius: '6px',
+          border: '1.5px solid #94a3b8',
+          background: '#f1f5f9',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          position: 'relative'
+        }}>
+          {fotoUrl ? (
+            <img src={fotoUrl} alt={employee.nome} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          ) : (
+            <div style={{ textAlign: 'center', color: '#64748b' }}>
+              <span style={{ fontSize: '24px', display: 'block' }}>👤</span>
+              <span style={{ fontSize: '9px', fontWeight: 'bold' }}>FOTO 3x4</span>
+            </div>
+          )}
+        </div>
+
+        {/* Nome do Colaborador */}
+        <div style={{ textAlign: 'center', width: '100%', marginTop: '4px' }}>
+          <div style={{
+            fontWeight: '800',
+            fontSize: '11px',
+            color: '#0f172a',
+            textTransform: 'uppercase',
+            lineHeight: '1.2',
+            maxHeight: '26px',
+            overflow: 'hidden',
+            letterSpacing: '0.2px'
+          }}>
+            {employee.nome}
+          </div>
+        </div>
+
+        {/* Cargo em Destaque */}
+        <div style={{ width: '90%', textAlign: 'center', marginTop: '2px' }}>
+          <div style={{
+            background: '#2563EB',
+            color: '#ffffff',
+            fontWeight: '700',
+            fontSize: '10px',
+            padding: '3px 6px',
+            borderRadius: '4px',
+            textTransform: 'uppercase',
+            letterSpacing: '0.5px'
+          }}>
+            {cargo || 'COLABORADOR'}
+          </div>
+        </div>
+
+        {/* QR Code */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: '4px' }}>
+          {qrDataUrl ? (
+            <img src={qrDataUrl} alt="QR Code Treinamentos" style={{ width: '90px', height: '90px', borderRadius: '4px' }} />
+          ) : (
+            <div style={{ width: '90px', height: '90px', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px' }}>
+              Gerando QR...
+            </div>
+          )}
+          <span style={{ fontSize: '7.5px', color: '#475569', textAlign: 'center', marginTop: '2px', lineHeight: '1.1', maxWidth: '170px' }}>
+            Aponte a câmera para ver e atualizar os treinamentos
+          </span>
+          <span style={{ fontSize: '8px', fontWeight: '700', color: '#1e293b', marginTop: '2px' }}>
+            Matrícula {matricula || '0001'}
+          </span>
+        </div>
+
+      </div>
+
+      {/* Bottom Bar */}
+      <div style={{ height: '8px', background: '#16325B' }}></div>
+    </div>
+  );
+
+  const renderVerso = () => (
+    <div className="cracha-card cracha-verso" style={{
+      width: '240px',
+      height: '380px',
+      background: '#ffffff',
+      color: '#1e293b',
+      borderRadius: '14px',
+      boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
+      border: '1px solid #cbd5e1',
+      display: 'flex',
+      flexDirection: 'column',
+      overflow: 'hidden',
+      position: 'relative',
+      fontFamily: "'Inter', sans-serif"
+    }}>
+      {/* Top Bar / Header */}
+      <div style={{ background: '#16325B', color: '#ffffff', padding: '10px 8px 6px', textAlign: 'center' }}>
+        <div style={{ fontWeight: '800', fontSize: '11px', letterSpacing: '0.8px', lineHeight: '1.2' }}>TREINAMENTOS</div>
+        <div style={{ fontSize: '8px', opacity: 0.9, letterSpacing: '0.3px', marginTop: '1px' }}>conforme matriz do PGR</div>
+      </div>
+
+      {/* Body Content */}
+      <div style={{ flex: 1, padding: '10px 12px 6px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+        
+        <div>
+          {/* Título Cargo e Situação */}
+          <div style={{
+            fontSize: '9.5px',
+            fontWeight: '800',
+            color: '#16325B',
+            marginBottom: '6px',
+            borderBottom: '1px solid #e2e8f0',
+            paddingBottom: '3px',
+            textTransform: 'uppercase'
+          }}>
+            {cargo || 'COLABORADOR'} · situação
+          </div>
+
+          {/* Lista de Treinamentos */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '3.5px' }}>
+            {treinamentos.slice(0, 9).map((t, idx) => {
+              const isDone = t.status === 'realizado';
+              return (
+                <div 
+                  key={t.id || idx}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    fontSize: '8px',
+                    padding: '2px 4px',
+                    borderRadius: '3px',
+                    background: isDone ? 'rgba(34, 197, 94, 0.08)' : 'rgba(245, 158, 11, 0.08)',
+                    borderBottom: '1px solid #f1f5f9'
+                  }}
+                >
+                  <span style={{ 
+                    fontWeight: '500', 
+                    color: '#1e293b', 
+                    whiteSpace: 'nowrap', 
+                    overflow: 'hidden', 
+                    textOverflow: 'ellipsis', 
+                    maxWidth: '175px' 
+                  }}>
+                    {t.nome}
+                  </span>
+                  <span style={{ 
+                    fontWeight: '900', 
+                    fontSize: '9px',
+                    color: isDone ? '#16a34a' : '#d97706',
+                    marginLeft: '4px'
+                  }}>
+                    {isDone ? '✔' : '…'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Rodapé explicativo */}
+        <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '4px', textAlign: 'center' }}>
+          <p style={{ margin: 0, fontSize: '6.5px', color: '#64748b', lineHeight: '1.2' }}>
+            <strong style={{ color: '#16a34a' }}>✔</strong> realizado &nbsp; 
+            <strong style={{ color: '#d97706' }}>…</strong> pendente. A situação é atualizada ao ler o QR code da frente.
+          </p>
+        </div>
+
+      </div>
+
+      {/* Bottom Bar */}
+      <div style={{ height: '8px', background: '#16325B' }}></div>
+    </div>
+  );
 
   return (
     <div className="modal show cracha-modal-wrapper" style={{ zIndex: 1100 }}>
@@ -226,206 +429,10 @@ const CrachaModal = ({ isOpen, onClose, employee, brand, onEmployeeUpdated }) =>
                 </div>
               </div>
 
-              {/* Contêiner dos Crachás (Lado a Lado na Tela e na Impressão) */}
+              {/* Contêiner dos Crachás (Lado a Lado na Tela) */}
               <div className="cracha-preview-container" style={{ display: 'flex', gap: '24px', justifyContent: 'center', flexWrap: 'wrap', padding: '16px 0' }}>
-                
-                {/* ═══ FRENTE DO CRACHÁ ═══ */}
-                <div className="cracha-card cracha-frente" style={{
-                  width: '240px',
-                  height: '380px',
-                  background: '#ffffff',
-                  color: '#1e293b',
-                  borderRadius: '14px',
-                  boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
-                  border: '1px solid #cbd5e1',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  overflow: 'hidden',
-                  position: 'relative',
-                  fontFamily: "'Inter', sans-serif"
-                }}>
-                  {/* Top Bar / Header */}
-                  <div style={{ background: '#16325B', color: '#ffffff', padding: '10px 8px 6px', textAlign: 'center' }}>
-                    <div style={{ fontWeight: '800', fontSize: '12px', letterSpacing: '0.8px', lineHeight: '1.2' }}>{brandTitle}</div>
-                    <div style={{ fontSize: '8px', opacity: 0.9, letterSpacing: '0.3px', marginTop: '1px' }}>{brandSubtitle}</div>
-                  </div>
-
-                  {/* Body Content */}
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '12px 10px 8px', justifyContent: 'space-between' }}>
-                    
-                    {/* Foto 3x4 */}
-                    <div style={{
-                      width: '80px',
-                      height: '100px',
-                      borderRadius: '6px',
-                      border: '1.5px solid #94a3b8',
-                      background: '#f1f5f9',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      overflow: 'hidden',
-                      position: 'relative'
-                    }}>
-                      {fotoUrl ? (
-                        <img src={fotoUrl} alt={employee.nome} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : (
-                        <div style={{ textAlign: 'center', color: '#64748b' }}>
-                          <span style={{ fontSize: '24px', display: 'block' }}>👤</span>
-                          <span style={{ fontSize: '9px', fontWeight: 'bold' }}>FOTO 3x4</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Nome do Colaborador */}
-                    <div style={{ textAlign: 'center', width: '100%', marginTop: '4px' }}>
-                      <div style={{
-                        fontWeight: '800',
-                        fontSize: '11px',
-                        color: '#0f172a',
-                        textTransform: 'uppercase',
-                        lineHeight: '1.2',
-                        maxHeight: '26px',
-                        overflow: 'hidden',
-                        letterSpacing: '0.2px'
-                      }}>
-                        {employee.nome}
-                      </div>
-                    </div>
-
-                    {/* Cargo em Destaque */}
-                    <div style={{ width: '90%', textAlign: 'center', marginTop: '2px' }}>
-                      <div style={{
-                        background: '#2563EB',
-                        color: '#ffffff',
-                        fontWeight: '700',
-                        fontSize: '10px',
-                        padding: '3px 6px',
-                        borderRadius: '4px',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.5px'
-                      }}>
-                        {cargo || 'COLABORADOR'}
-                      </div>
-                    </div>
-
-                    {/* QR Code */}
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: '4px' }}>
-                      {qrDataUrl ? (
-                        <img src={qrDataUrl} alt="QR Code Treinamentos" style={{ width: '90px', height: '90px', borderRadius: '4px' }} />
-                      ) : (
-                        <div style={{ width: '90px', height: '90px', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px' }}>
-                          Gerando QR...
-                        </div>
-                      )}
-                      <span style={{ fontSize: '7.5px', color: '#475569', textAlign: 'center', marginTop: '2px', lineHeight: '1.1', maxWidth: '170px' }}>
-                        Aponte a câmera para ver e atualizar os treinamentos
-                      </span>
-                      <span style={{ fontSize: '8px', fontWeight: '700', color: '#1e293b', marginTop: '2px' }}>
-                        Matrícula {matricula || '0001'}
-                      </span>
-                    </div>
-
-                  </div>
-
-                  {/* Bottom Bar */}
-                  <div style={{ height: '8px', background: '#16325B' }}></div>
-                </div>
-
-                {/* ═══ VERSO DO CRACHÁ ═══ */}
-                <div className="cracha-card cracha-verso" style={{
-                  width: '240px',
-                  height: '380px',
-                  background: '#ffffff',
-                  color: '#1e293b',
-                  borderRadius: '14px',
-                  boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
-                  border: '1px solid #cbd5e1',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  overflow: 'hidden',
-                  position: 'relative',
-                  fontFamily: "'Inter', sans-serif"
-                }}>
-                  {/* Top Bar / Header */}
-                  <div style={{ background: '#16325B', color: '#ffffff', padding: '10px 8px 6px', textAlign: 'center' }}>
-                    <div style={{ fontWeight: '800', fontSize: '11px', letterSpacing: '0.8px', lineHeight: '1.2' }}>TREINAMENTOS</div>
-                    <div style={{ fontSize: '8px', opacity: 0.9, letterSpacing: '0.3px', marginTop: '1px' }}>conforme matriz do PGR</div>
-                  </div>
-
-                  {/* Body Content */}
-                  <div style={{ flex: 1, padding: '10px 12px 6px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                    
-                    <div>
-                      {/* Título Cargo e Situação */}
-                      <div style={{
-                        fontSize: '9.5px',
-                        fontWeight: '800',
-                        color: '#16325B',
-                        marginBottom: '6px',
-                        borderBottom: '1px solid #e2e8f0',
-                        paddingBottom: '3px',
-                        textTransform: 'uppercase'
-                      }}>
-                        {cargo || 'COLABORADOR'} · situação
-                      </div>
-
-                      {/* Lista de Treinamentos */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '3.5px' }}>
-                        {treinamentos.slice(0, 9).map((t, idx) => {
-                          const isDone = t.status === 'realizado';
-                          return (
-                            <div 
-                              key={t.id || idx}
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                fontSize: '8px',
-                                padding: '2px 4px',
-                                borderRadius: '3px',
-                                background: isDone ? 'rgba(34, 197, 94, 0.08)' : 'rgba(245, 158, 11, 0.08)',
-                                borderBottom: '1px solid #f1f5f9'
-                              }}
-                            >
-                              <span style={{ 
-                                fontWeight: '500', 
-                                color: '#1e293b', 
-                                whiteSpace: 'nowrap', 
-                                overflow: 'hidden', 
-                                textOverflow: 'ellipsis', 
-                                maxWidth: '175px' 
-                              }}>
-                                {t.nome}
-                              </span>
-                              <span style={{ 
-                                fontWeight: '900', 
-                                fontSize: '9px',
-                                color: isDone ? '#16a34a' : '#d97706',
-                                marginLeft: '4px'
-                              }}>
-                                {isDone ? '✔' : '…'}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Rodapé explicativo */}
-                    <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '4px', textAlign: 'center' }}>
-                      <p style={{ margin: 0, fontSize: '6.5px', color: '#64748b', lineHeight: '1.2' }}>
-                        <strong style={{ color: '#16a34a' }}>✔</strong> realizado &nbsp; 
-                        <strong style={{ color: '#d97706' }}>…</strong> pendente. A situação é atualizada ao ler o QR code da frente.
-                      </p>
-                    </div>
-
-                  </div>
-
-                  {/* Bottom Bar */}
-                  <div style={{ height: '8px', background: '#16325B' }}></div>
-                </div>
-
+                {renderFrente()}
+                {renderVerso()}
               </div>
 
               {/* Dica de impressão */}
@@ -641,54 +648,70 @@ const CrachaModal = ({ isOpen, onClose, employee, brand, onEmployeeUpdated }) =>
 
       </div>
 
-      {/* ═══ ESTILOS DE IMPRESSÃO EXCLUSIVOS DO CRACHÁ (PVC 54x86 MM) ═══ */}
-      <style>{`
-        @media print {
-          body * {
-            visibility: hidden !important;
-          }
-          .cracha-modal-wrapper,
-          .cracha-preview-container,
-          .cracha-preview-container * {
-            visibility: visible !important;
-          }
-          .cracha-modal-wrapper {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
-            height: auto !important;
-            background: #ffffff !important;
-            padding: 0 !important;
-            margin: 0 !important;
-          }
-          .modal-backdrop,
-          .modal-header,
-          .modal-footer,
-          .btn,
-          .cracha-modal-card > div:first-child,
-          .cracha-modal-card > div:nth-child(2) {
-            display: none !important;
-          }
-          .cracha-preview-container {
-            display: flex !important;
-            flex-direction: row !important;
-            gap: 20mm !important;
-            justifyContent: center !important;
-            padding: 15mm 0 !important;
-          }
-          .cracha-card {
-            width: 54mm !important;
-            height: 86mm !important;
-            border-radius: 3.18mm !important;
-            border: 0.5px solid #cbd5e1 !important;
-            box-shadow: none !important;
-            page-break-inside: avoid !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-          }
-        }
-      `}</style>
+      {/* ═══ PORTAL DE IMPRESSÃO EXCLUSIVO (EXATAMENTE 1 PÁGINA) ═══ */}
+      {createPortal(
+        <div className="cracha-print-portal" aria-hidden="true">
+          {renderFrente()}
+          {renderVerso()}
+          <style>{`
+            @media screen {
+              .cracha-print-portal {
+                display: none !important;
+              }
+            }
+            @media print {
+              @page {
+                size: A4 portrait;
+                margin: 8mm;
+              }
+              #root {
+                display: none !important;
+              }
+              html, body {
+                background: #ffffff !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                height: 100% !important;
+                max-height: 100% !important;
+                overflow: hidden !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+              }
+              .cracha-print-portal {
+                display: flex !important;
+                flex-direction: row !important;
+                justify-content: center !important;
+                align-items: flex-start !important;
+                gap: 15mm !important;
+                padding-top: 10mm !important;
+                width: 100% !important;
+                box-sizing: border-box !important;
+                page-break-inside: avoid !important;
+                page-break-after: avoid !important;
+                break-inside: avoid !important;
+              }
+              .cracha-print-portal .cracha-card {
+                width: 54mm !important;
+                height: 86mm !important;
+                min-width: 54mm !important;
+                max-width: 54mm !important;
+                min-height: 86mm !important;
+                max-height: 86mm !important;
+                border-radius: 3.18mm !important;
+                border: 0.5px solid #94a3b8 !important;
+                box-shadow: none !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                overflow: hidden !important;
+                box-sizing: border-box !important;
+              }
+            }
+          `}</style>
+        </div>,
+        document.body
+      )}
 
     </div>
   );
