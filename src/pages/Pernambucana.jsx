@@ -283,7 +283,7 @@ const Pernambucana = ({ onBackToGateway }) => {
     os: '', valorTotal: 0, valorUnitario: 0, valorServicos: 0, valorPecas: 0,
     material: 0, produtivo: '', valorProdutivo: 0, desconto: 0,
     tipoServico: 'Serviços', setor: 'Mecanica', numParcelas: 0,
-    vendaValidada: false, notaFiscal: '', dataNotaFiscal: ''
+    vendaValidada: false, notaFiscal: '', dataNotaFiscal: '', titularNota: ''
   });
 
   const [compraModal, setCompraModal] = useState(false);
@@ -635,7 +635,22 @@ const Pernambucana = ({ onBackToGateway }) => {
     });
   };
 
+  const servicoTitularMap = useMemo(() => {
+    const map = new Map();
+    allServicos.forEach(s => {
+      if (s.id) map.set(s.id, s.titularNota || '');
+    });
+    return map;
+  }, [allServicos]);
+
+  const matchesTitularFilter = (titularVal) => {
+    if (titularFilter === 'all') return true;
+    if (titularFilter === 'LF Carvalho') return titularVal === 'LF Carvalho' || titularVal === 'LF';
+    return titularVal === titularFilter;
+  };
+
   const filteredServicos = useMemo(() => filterList(allServicos, (s) => {
+    if (!matchesTitularFilter(s.titularNota)) return false;
     const ehPrazo = String(s.pagamento || '').toLowerCase().includes('prazo');
     if (formaCompraFilter !== 'all') {
       if (formaCompraFilter === 'prazo' && !ehPrazo) return false;
@@ -644,22 +659,21 @@ const Pernambucana = ({ onBackToGateway }) => {
     if (validadoFilter === 'all') return true;
     if (!ehPrazo) return false; // filtro de validação só faz sentido em venda a prazo
     return validadoFilter === 'validados' ? !!s.vendaValidada : !s.vendaValidada;
-  }), [allServicos, monthFilter, yearFilter, dayFilter, searchQuery, deptFilter, currentUser, validadoFilter, formaCompraFilter]);
+  }), [allServicos, monthFilter, yearFilter, dayFilter, searchQuery, deptFilter, currentUser, validadoFilter, formaCompraFilter, titularFilter]);
   const filteredCompras = useMemo(() => filterList(allCompras, (item) => {
     if (formaCompraFilter === 'all') return true;
     const ehPrazo = String(item.formaCompra || '').toLowerCase().includes('prazo');
     return formaCompraFilter === 'prazo' ? ehPrazo : !ehPrazo;
   }), [allCompras, monthFilter, yearFilter, dayFilter, searchQuery, deptFilter, currentUser, formaCompraFilter]);
   const filteredBoletos = useMemo(() => filterList(allBoletos, (item) => {
-    if (titularFilter !== 'all') {
-      const titularOk = titularFilter === 'LF Carvalho' ? (item.titularNota === 'LF Carvalho' || item.titularNota === 'LF') : item.titularNota === titularFilter;
-      if (!titularOk) return false;
-    }
+    if (!matchesTitularFilter(item.titularNota)) return false;
     if (categoriaFilter !== 'all' && item.categoria !== categoriaFilter) return false;
     return true;
   }), [allBoletos, monthFilter, yearFilter, dayFilter, searchQuery, deptFilter, currentUser, titularFilter, categoriaFilter]);
   
   const filteredRecebiveis = useMemo(() => filterList(allRecebiveis, (item) => {
+    const titular = item.titularNota || servicoTitularMap.get(item.servicoId) || '';
+    if (!matchesTitularFilter(titular)) return false;
     if (statusFilter === 'all') return true;
     const isVencido = item.status === 'Pendente' && item.dataVencimento < hoje;
     if (statusFilter === 'Pendente') {
@@ -669,7 +683,7 @@ const Pernambucana = ({ onBackToGateway }) => {
       return isVencido;
     }
     return item.status === statusFilter;
-  }), [allRecebiveis, monthFilter, yearFilter, dayFilter, searchQuery, statusFilter, deptFilter, hoje, currentUser]);
+  }), [allRecebiveis, monthFilter, yearFilter, dayFilter, searchQuery, statusFilter, deptFilter, hoje, currentUser, titularFilter, servicoTitularMap]);
 
   // ── PAGINATION HELPER ──
   const paginate = (list) => {
@@ -693,7 +707,7 @@ const Pernambucana = ({ onBackToGateway }) => {
       os: '', valorTotal: 0, valorUnitario: 0, valorServicos: 0, valorPecas: 0,
       material: 0, produtivo: '', valorProdutivo: 0, desconto: 0,
       tipoServico: 'Serviços', setor: deptFilter !== 'all' ? deptFilter : 'Mecanica', numParcelas: 0,
-      vendaValidada: false, notaFiscal: '', dataNotaFiscal: ''
+      vendaValidada: false, notaFiscal: '', dataNotaFiscal: '', titularNota: ''
     });
     setServicoModal(true);
   };
@@ -709,7 +723,8 @@ const Pernambucana = ({ onBackToGateway }) => {
       produtivo: item.produtivo || '', valorProdutivo: item.valorProdutivo || 0,
       desconto: item.desconto || 0, tipoServico: item.tipoServico || 'Serviços',
       setor: item.setor || 'Mecanica', numParcelas: item.numParcelas || 0,
-      vendaValidada: !!item.vendaValidada, notaFiscal: item.notaFiscal || '', dataNotaFiscal: item.dataNotaFiscal || ''
+      vendaValidada: !!item.vendaValidada, notaFiscal: item.notaFiscal || '', dataNotaFiscal: item.dataNotaFiscal || '',
+      titularNota: item.titularNota || ''
     });
     setServicoModal(true);
   };
@@ -2085,14 +2100,14 @@ const Pernambucana = ({ onBackToGateway }) => {
         </label>
       )}
 
-      {activeTab === 'boletos' && (
+      {['boletos', 'servicos', 'recebiveis'].includes(activeTab) && (
         <label>
           Titular
           <select value={titularFilter} onChange={(e) => setTitularFilter(e.target.value)}>
             <option value="all">Todos</option>
             <option value="LF Carvalho">LF Carvalho</option>
             <option value="Pernambucana">Pernambucana</option>
-            <option value="Prolabore">Pró-labore</option>
+            {activeTab === 'boletos' && <option value="Prolabore">Pró-labore</option>}
           </select>
         </label>
       )}
@@ -2399,6 +2414,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                     {monthFilter !== 'all' ? ` | Mês: ${MONTHS[parseInt(monthFilter) - 1]}` : ''}
                     {dayFilter !== 'all' ? ` | Dia: ${dayFilter}` : ''}
                     {deptFilter !== 'all' ? ` | Setor: ${DEPT_LABELS[deptFilter] || deptFilter}` : ''}
+                    {titularFilter !== 'all' ? ` | Titular: ${titularFilter}` : ''}
                     {searchQuery ? ` | Busca: "${searchQuery}"` : ''}
                   </p>
                   <p>
@@ -2411,6 +2427,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                     <tr>
                       <th>Data</th>
                       <th>Setor</th>
+                      <th>Titular</th>
                       <th>Cliente</th>
                       <th>Descrição</th>
                       <th>Tipo de Serviço</th>
@@ -2424,6 +2441,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                       <tr key={item.id}>
                         <td>{formatDateBR(item.data)}</td>
                         <td>{DEPT_LABELS[item.setor] || item.setor || '-'}</td>
+                        <td>{item.titularNota || '-'}</td>
                         <td>{item.cliente || '-'}</td>
                         <td>{item.descricao || '-'}</td>
                         <td>{item.tipoServico || '-'}</td>
@@ -2454,7 +2472,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                             }}
                           />
                         </th>
-                        <th>Data</th><th>Setor</th><th>Cliente</th><th>Descrição</th>
+                        <th>Data</th><th>Setor</th><th>Titular</th><th>Cliente</th><th>Descrição</th>
                         <th>Tipo de Serviço</th><th>Qtd</th><th>OS</th><th>Valor Unit.</th>
                         <th>Valor Total</th><th>Desconto</th><th>Pagamento</th><th>Produtivo</th>
                         <th>Material</th><th>NF</th><th>Data NF</th><th>Validada</th><th>Ações</th>
@@ -2489,6 +2507,17 @@ const Pernambucana = ({ onBackToGateway }) => {
                                 </select>
                               ) : (
                                 DEPT_LABELS[item.setor] || item.setor
+                              )}
+                            </td>
+                            <td>
+                              {gridEditMode ? (
+                                <select value={rowData.titularNota || ''} onChange={e => handleGridCellChange(item.id, 'titularNota', e.target.value)} className="ag-grid-input">
+                                  <option value="">-</option>
+                                  <option value="LF Carvalho">LF Carvalho</option>
+                                  <option value="Pernambucana">Pernambucana</option>
+                                </select>
+                              ) : (
+                                <span style={{ fontWeight: item.titularNota ? '600' : 'normal' }}>{item.titularNota || '-'}</span>
                               )}
                             </td>
                             <td className={gridEditMode ? '' : 'cell-truncate'} title={!gridEditMode ? (item.cliente || '') : undefined}>
@@ -3119,6 +3148,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                     {monthFilter !== 'all' ? ` | Mês: ${MONTHS[parseInt(monthFilter) - 1]}` : ''}
                     {dayFilter !== 'all' ? ` | Dia: ${dayFilter}` : ''}
                     {deptFilter !== 'all' ? ` | Setor: ${DEPT_LABELS[deptFilter] || deptFilter}` : ''}
+                    {titularFilter !== 'all' ? ` | Titular: ${titularFilter}` : ''}
                     {searchQuery ? ` | Busca: "${searchQuery}"` : ''}
                   </p>
                   <p>
@@ -3133,6 +3163,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                     <tr>
                       <th>OS</th>
                       <th>Setor</th>
+                      <th>Titular</th>
                       <th>Cliente</th>
                       <th>Descrição</th>
                       <th>Parcela</th>
@@ -3149,6 +3180,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                         <tr key={item.id}>
                           <td>{item.os || '-'}</td>
                           <td>{DEPT_LABELS[item.setor] || item.setor || '-'}</td>
+                          <td>{item.titularNota || servicoTitularMap.get(item.servicoId) || '-'}</td>
                           <td>{item.cliente || '-'}</td>
                           <td>{item.descricao || '-'}</td>
                           <td>{item.parcela}/{item.totalParcelas}</td>
@@ -3179,7 +3211,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                             }}
                           />
                         </th>
-                        <th>OS</th><th>Setor</th><th>Cliente</th><th>Descrição</th>
+                        <th>OS</th><th>Setor</th><th>Titular</th><th>Cliente</th><th>Descrição</th>
                         <th>Parcela</th><th>Valor Parcela</th><th>Vencimento</th><th>Status</th><th>Recebido Em</th><th>Ações</th>
                       </tr>
                     </thead>
@@ -3197,6 +3229,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                             </td>
                             <td>{item.os || '-'}</td>
                             <td>{DEPT_LABELS[item.setor] || item.setor}</td>
+                            <td><span style={{ fontWeight: (item.titularNota || servicoTitularMap.get(item.servicoId)) ? '600' : 'normal' }}>{item.titularNota || servicoTitularMap.get(item.servicoId) || '-'}</span></td>
                             <td className="cell-truncate" title={item.cliente || ''}>{item.cliente || '-'}</td>
                             <td className="cell-truncate" title={item.descricao || ''}>{item.descricao || '-'}</td>
                             <td><strong>{item.parcela}/{item.totalParcelas}</strong></td>
@@ -3258,6 +3291,14 @@ const Pernambucana = ({ onBackToGateway }) => {
                   <label>Setor do Serviço</label>
                   <select value={servicoForm.setor} onChange={e => setServicoForm(prev => ({ ...prev, setor: e.target.value }))}>
                     {DEPARTMENTS.map(d => <option key={d} value={d}>{DEPT_LABELS[d]}</option>)}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Empresa / Titular</label>
+                  <select value={servicoForm.titularNota} onChange={e => setServicoForm(prev => ({ ...prev, titularNota: e.target.value }))}>
+                    <option value="">Não informado</option>
+                    <option value="LF Carvalho">LF Carvalho</option>
+                    <option value="Pernambucana">Pernambucana</option>
                   </select>
                 </div>
                 <div className="form-group">

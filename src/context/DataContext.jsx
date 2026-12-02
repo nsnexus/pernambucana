@@ -517,6 +517,7 @@ export const DataProvider = ({ children }) => {
                 cliente: s.cliente || '',
                 descricao: s.descricao || '',
                 produtivo: s.produtivo || '',
+                titularNota: s.titularNota || '',
                 setor: normalizeSector(s.setor),
                 parcela: i,
                 totalParcelas: parcelas,
@@ -649,6 +650,7 @@ export const DataProvider = ({ children }) => {
         cliente: s.cliente || '',
         descricao: s.descricao || '',
         produtivo: s.produtivo || '',
+        titularNota: s.titularNota || '',
         setor: finalSetor || normalizeSector(s.setor),
         parcela: i,
         totalParcelas: parcelas,
@@ -788,10 +790,13 @@ export const DataProvider = ({ children }) => {
     }
     await setDoc(docRef, updateData, { merge: true });
 
-    if (updateData.setor) {
+    if (updateData.setor || 'titularNota' in data) {
       const associatedRecs = recebiveis.filter(r => r.servicoId === id);
+      const recPatch = {};
+      if (updateData.setor) recPatch.setor = updateData.setor;
+      if ('titularNota' in data) recPatch.titularNota = updateData.titularNota || '';
       for (const r of associatedRecs) {
-        await setDoc(doc(db, 'p_recebiveis', r.id), { setor: updateData.setor }, { merge: true });
+        await setDoc(doc(db, 'p_recebiveis', r.id), recPatch, { merge: true });
       }
     }
 

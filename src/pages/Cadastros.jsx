@@ -214,7 +214,8 @@ const Cadastros = () => {
       material: 0,
       produtivo: '',
       valorProdutivo: 0,
-      desconto: 0
+      desconto: 0,
+      titularNota: ''
     });
     setServicoModalOpen(true);
   };
@@ -235,7 +236,8 @@ const Cadastros = () => {
       material: item.material || 0,
       produtivo: item.produtivo || '',
       valorProdutivo: item.valorProdutivo || 0,
-      desconto: item.desconto || 0
+      desconto: item.desconto || 0,
+      titularNota: item.titularNota || ''
     });
     setServicoModalOpen(true);
   };
@@ -973,6 +975,14 @@ const Cadastros = () => {
                       if (currentUser && !currentUser.isAdmin && currentUser.allowedSectors && !currentUser.allowedSectors.includes(d)) return null;
                       return <option key={d} value={d}>{DEFAULT_DEPT_LABEL[d]}</option>;
                     })}
+                  </select>
+                </div>
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label>Empresa / Titular</label>
+                  <select value={servicoForm.titularNota || ''} onChange={(e) => setServicoForm(f => ({ ...f, titularNota: e.target.value }))}>
+                    <option value="">Não informado</option>
+                    <option value="LF Carvalho">LF Carvalho</option>
+                    <option value="Pernambucana">Pernambucana</option>
                   </select>
                 </div>
               </div>
