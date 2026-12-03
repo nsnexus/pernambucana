@@ -50,7 +50,7 @@ export const COLUNAS = [
   { grupo: 'Não Classificado', header: 'Outros (rubricas do PDF sem coluna própria)', get: h => (h.oficial?.outros || []).map(o => `${o.descricao}: ${o.tipo === 'desconto' ? '-' : ''}${Number(o.valor).toFixed(2)}`).join('; ') },
 ];
 
-export const exportFolhaPGXlsx = (holerites, mesAnoRef, filename) => {
+export const exportFolhaPGXlsx = (holerites, mesAnoRef, filename, tipoFolha = '') => {
   const linha1 = COLUNAS.map(c => c.grupo);
   const linha2 = COLUNAS.map(c => c.header);
   const linhasDados = holerites.map(h => COLUNAS.map(c => {
@@ -58,7 +58,7 @@ export const exportFolhaPGXlsx = (holerites, mesAnoRef, filename) => {
     return typeof v === 'number' ? Number(v.toFixed(2)) : (v || '');
   }));
 
-  const aoa = [[`Folha de Pagamento — ${mesAnoRef || ''}`], linha1, linha2, ...linhasDados];
+  const aoa = [[`Folha de Pagamento — ${mesAnoRef || ''}${tipoFolha ? ` (${tipoFolha})` : ''}`], linha1, linha2, ...linhasDados];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
 
   // Mescla o título e os cabeçalhos de grupo que se repetem em branco

@@ -31,7 +31,7 @@ const buildLinhas = (hol) => ([
   { descricao: 'Vale', referencia: 0, valor: Number(hol.vale || 0), tipo: 'desconto' },
 ].filter(l => l.valor > 0));
 
-const ReciboPrint = ({ holerites = [], mesAnoRef = '' }) => {
+const ReciboPrint = ({ holerites = [], mesAnoRef = '', tipoFolha = '' }) => {
   if (!holerites || holerites.length === 0) return null;
 
   return (
@@ -62,7 +62,7 @@ const ReciboPrint = ({ holerites = [], mesAnoRef = '' }) => {
                   <span>{hol.nome}{hol.cargo ? ` — ${hol.cargo}` : ''}</span>
                 </div>
                 <div className="hol-hd-folha">
-                  <span>Folha Mensal</span>
+                  <span>{hol.tipoFolha || tipoFolha || 'Folha Mensal'}</span>
                   <span>{formatMesAnoRef(hol.mesAnoRef || mesAnoRef)}</span>
                 </div>
               </div>

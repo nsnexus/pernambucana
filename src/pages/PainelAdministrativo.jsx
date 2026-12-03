@@ -119,8 +119,10 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
   const [statusFilterEfetivo, setStatusFilterEfetivo] = useState('Todos');
 
   // Holerites State
+  const TIPOS_FOLHA = ['Folha Mensal', '1ª Parcela 13º', '2ª Parcela 13º', 'Outros'];
   const [holeritesParsed, setHoleritesParsed] = useState([]);
   const [holeriteMesAnoRef, setHoleriteMesAnoRef] = useState('');
+  const [holeriteTipoFolha, setHoleriteTipoFolha] = useState('Folha Mensal');
   const [isParsingPdf, setIsParsingPdf] = useState(false);
   const [isSavingHolerites, setIsSavingHolerites] = useState(false);
   const [expandedHoleriteIndex, setExpandedHoleriteIndex] = useState(null);
@@ -134,6 +136,7 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
   const [holeritesHistory, setHoleritesHistory] = useState([]);
   const [histFilterNome, setHistFilterNome] = useState('');
   const [histFilterMes, setHistFilterMes] = useState('');
+  const [histFilterTipo, setHistFilterTipo] = useState('');
   const [manualHoleriteModalOpen, setManualHoleriteModalOpen] = useState(false);
   const emptyManualHolerite = { nome: '', cargo: '', salarioBase: '', totalVencimentosPdf: '', totalDescontosPdf: '', extraFolha: '' };
   const [manualHoleriteForm, setManualHoleriteForm] = useState(emptyManualHolerite);
@@ -255,6 +258,7 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
       return (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0);
     });
     for (const rec of ordenado) {
+      if (rec.tipoFolha && rec.tipoFolha !== 'Folha Mensal') continue;
       const chave = (rec.nome || '').trim().toLowerCase();
       if (!chave) continue;
       if (mapa[chave] == null && (Number(rec.extraFolha) || 0) > 0) {
@@ -384,6 +388,7 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
           await updateDoc(doc(db, 'holerites_extras', id), {
             ...fields,
             mesAnoRef: holeriteMesAnoRef,
+            tipoFolha: holeriteTipoFolha || 'Folha Mensal',
             brand,
             updatedAt: serverTimestamp(),
           });
@@ -391,6 +396,7 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
           await addDoc(collection(db, 'holerites_extras'), {
             ...fields,
             mesAnoRef: holeriteMesAnoRef,
+            tipoFolha: holeriteTipoFolha || 'Folha Mensal',
             brand,
             createdAt: serverTimestamp(),
           });
@@ -400,6 +406,7 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
       fetchData();
       setHoleritesParsed([]);
       setHoleriteMesAnoRef('');
+      setHoleriteTipoFolha('Folha Mensal');
       setTimeout(() => setPdfAlertMsg(null), 3000);
     } catch (err) {
       console.error(err);
@@ -415,8 +422,10 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
   const handleEditHoleriteBatch = (mesRef) => {
     const records = holeritesHistory.filter(h => h.mesAnoRef === mesRef);
     if (records.length === 0) return;
+    const tipos = [...new Set(records.map(h => h.tipoFolha || 'Folha Mensal'))];
     setHoleritesParsed(records.map(h => ({ ...h })));
     setHoleriteMesAnoRef(mesRef);
+    setHoleriteTipoFolha(tipos.length === 1 ? tipos[0] : 'Folha Mensal');
     setPdfAlertMsg(null);
   };
 
@@ -424,8 +433,10 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
     if (records.length === 0) return;
     // Se todos são do mesmo mês/ano, usa esse como referência; senão deixa em branco
     const refs = [...new Set(records.map(h => h.mesAnoRef))];
+    const tipos = [...new Set(records.map(h => h.tipoFolha || 'Folha Mensal'))];
     setHoleritesParsed(records.map(h => ({ ...h })));
     setHoleriteMesAnoRef(refs.length === 1 ? refs[0] : '');
+    setHoleriteTipoFolha(tipos.length === 1 ? tipos[0] : 'Folha Mensal');
     setPdfAlertMsg(null);
     setSelectedHistoryIds(new Set());
   };
@@ -434,6 +445,7 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
   const handleCancelHoleriteEdit = () => {
     setHoleritesParsed([]);
     setHoleriteMesAnoRef('');
+    setHoleriteTipoFolha('Folha Mensal');
   };
 
   // Gera um PDF real (um recibo por página, no mesmo modelo do ReciboPrint)
@@ -1831,8 +1843,16 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
                   <h3>Gestão de Holerites Extras {isEditMode && <span style={{ color: '#ca8a04', fontSize: '13px', fontWeight: 'normal' }}>(editando lançamentos de {holeriteMesAnoRef})</span>}</h3>
                   <p style={{ color: 'var(--muted)', fontSize: '13px' }}>Importe o PDF da folha para preencher valores por fora dos lançamentos.</p>
                 </div>
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                     <input type="month" value={holeriteMesAnoRef} onChange={e => setHoleriteMesAnoRef(e.target.value)} style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--line)' }} title="Mês/Ano Ref." />
+                    <select
+                      value={holeriteTipoFolha}
+                      onChange={e => setHoleriteTipoFolha(e.target.value)}
+                      style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--line)' }}
+                      title="Tipo de Folha (Mensal, 1ª/2ª Parcela 13º, Outros)"
+                    >
+                      {TIPOS_FOLHA.map(t => <option key={t} value={t}>{t}</option>)}
+                    </select>
                     <label className="btn outline sm" style={{ margin: 0, cursor: 'pointer' }}>
                         {isParsingPdf ? 'Processando...' : '📄 Importar PDF'}
                         <input type="file" accept="application/pdf" onChange={handlePdfUpload} onClick={(e) => { e.target.value = null; }} style={{ display: 'none' }} disabled={isParsingPdf} />
@@ -1853,7 +1873,7 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
                       <button
                         className="btn outline sm"
                         title="Baixa uma planilha com todas as colunas do holerite oficial + lançamentos manuais, pra conferência"
-                        onClick={() => exportFolhaPGXlsx(holeritesParsed, holeriteMesAnoRef, `Folha_de_PG_${holeriteMesAnoRef || 'sem-data'}.xlsx`)}
+                        onClick={() => exportFolhaPGXlsx(holeritesParsed, holeriteMesAnoRef, `Folha_de_PG_${holeriteMesAnoRef || 'sem-data'}_${holeriteTipoFolha.replace(/\s+/g, '_')}.xlsx`, holeriteTipoFolha)}
                       >
                         📊 Baixar XLSX
                       </button>
@@ -1990,6 +2010,7 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
                  const historicoFiltrado = holeritesHistory.filter(h => {
                    if (histFilterNome && !(h.nome || '').toLowerCase().includes(histFilterNome.toLowerCase())) return false;
                    if (histFilterMes && h.mesAnoRef !== histFilterMes) return false;
+                   if (histFilterTipo && (h.tipoFolha || 'Folha Mensal') !== histFilterTipo) return false;
                    return true;
                  });
                  const visibleHistory = [...historicoFiltrado]
@@ -2027,7 +2048,7 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
                           className="btn outline sm"
                           disabled={selectedRecords.length === 0}
                           title="Baixa uma planilha com todas as colunas do holerite oficial + lançamentos manuais dos selecionados"
-                          onClick={() => exportFolhaPGXlsx(selectedRecords, selectedRecords[0]?.mesAnoRef, `Folha_de_PG_Selecionados_${selectedRecords.length}.xlsx`)}
+                          onClick={() => exportFolhaPGXlsx(selectedRecords, selectedRecords[0]?.mesAnoRef, `Folha_de_PG_Selecionados_${selectedRecords.length}.xlsx`, [...new Set(selectedRecords.map(r => r.tipoFolha || 'Folha Mensal'))].length === 1 ? (selectedRecords[0]?.tipoFolha || 'Folha Mensal') : '')}
                         >
                           📊 XLSX Selecionados ({selectedRecords.length})
                         </button>
@@ -2064,8 +2085,17 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
                         <option value="">Todos os meses</option>
                         {mesesDisponiveis.map(m => <option key={m} value={m}>{m}</option>)}
                       </select>
-                      {(histFilterNome || histFilterMes) && (
-                        <button className="btn ghost sm" onClick={() => { setHistFilterNome(''); setHistFilterMes(''); }}>Limpar</button>
+                      <select
+                        value={histFilterTipo}
+                        onChange={e => setHistFilterTipo(e.target.value)}
+                        style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--line)', minWidth: '170px' }}
+                        title="Filtrar por tipo de folha"
+                      >
+                        <option value="">Todos os tipos</option>
+                        {TIPOS_FOLHA.map(t => <option key={t} value={t}>{t}</option>)}
+                      </select>
+                      {(histFilterNome || histFilterMes || histFilterTipo) && (
+                        <button className="btn ghost sm" onClick={() => { setHistFilterNome(''); setHistFilterMes(''); setHistFilterTipo(''); }}>Limpar</button>
                       )}
                       <span style={{ fontSize: '13px', color: 'var(--muted)' }}>
                         {historicoFiltrado.length} registro(s) · Salário Bruto total: <strong>R$ {totalBrutoFiltrado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
@@ -2089,6 +2119,7 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
                                       />
                                     </th>
                                     <th>Mês/Ano Ref.</th>
+                                    <th>Tipo</th>
                                     <th>Funcionário</th>
                                     <th>Salário Base</th>
                                     <th>Total (Contracheque)</th>
@@ -2102,7 +2133,7 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
                             </thead>
                             <tbody>
                                 {visibleHistory.length === 0 && (
-                                    <tr><td colSpan="11" style={{ textAlign: 'center', padding: '20px', color: 'var(--muted)' }}>Nenhum registro para o filtro atual.</td></tr>
+                                    <tr><td colSpan="12" style={{ textAlign: 'center', padding: '20px', color: 'var(--muted)' }}>Nenhum registro para o filtro atual.</td></tr>
                                 )}
                                 {visibleHistory.map(h => {
                                     const brl = v => 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
@@ -2113,6 +2144,21 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
                                     <tr key={h.id}>
                                         <td><input type="checkbox" checked={selectedHistoryIds.has(h.id)} onChange={() => toggleHistorySelection(h.id)} /></td>
                                         <td>{h.mesAnoRef}</td>
+                                        <td>
+                                          <span
+                                            className="badge"
+                                            style={{
+                                              fontSize: '11px',
+                                              padding: '3px 8px',
+                                              borderRadius: '6px',
+                                              whiteSpace: 'nowrap',
+                                              background: (h.tipoFolha && h.tipoFolha !== 'Folha Mensal') ? 'rgba(245, 158, 11, 0.16)' : 'rgba(59, 130, 246, 0.14)',
+                                              color: (h.tipoFolha && h.tipoFolha !== 'Folha Mensal') ? '#f59e0b' : '#60a5fa'
+                                            }}
+                                          >
+                                            {h.tipoFolha || 'Folha Mensal'}
+                                          </span>
+                                        </td>
                                         <td><strong>{h.nome}</strong></td>
                                         <td>{brl(h.salarioBase)}</td>
                                         <td>{brl(h.totalVencimentosPdf)}</td>
@@ -2563,7 +2609,7 @@ const PainelAdministrativo = ({ brand, onBackToGateway }) => {
       )}
 
       {/* ═══ MODAL ARQUIVO (DINÂMICO PARA ASO, INSPEÇÕES E DEMAIS) ═══ */}
-      <ReciboPrint holerites={holeritesParsed} mesAnoRef={holeriteMesAnoRef} />
+      <ReciboPrint holerites={holeritesParsed} mesAnoRef={holeriteMesAnoRef} tipoFolha={holeriteTipoFolha} />
 
       {/* Container fora da tela usado só para gerar o PDF de download (individual ou em massa) do Histórico Salvo */}
       <div ref={exportContainerRef} className="pdf-export-target" style={{ position: 'fixed', top: 0, left: '-99999px', zIndex: -1 }}>
