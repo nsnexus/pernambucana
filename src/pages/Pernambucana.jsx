@@ -3470,9 +3470,9 @@ const Pernambucana = ({ onBackToGateway }) => {
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Empresa / Titular</label>
-                  <select value={servicoForm.titularNota} onChange={e => setServicoForm(prev => ({ ...prev, titularNota: e.target.value }))}>
-                    <option value="">Não informado</option>
+                  <label>Empresa / Titular *</label>
+                  <select required value={servicoForm.titularNota} onChange={e => setServicoForm(prev => ({ ...prev, titularNota: e.target.value }))}>
+                    <option value="">Selecione...</option>
                     <option value="LF Carvalho">LF Carvalho</option>
                     <option value="Pernambucana">Pernambucana</option>
                   </select>

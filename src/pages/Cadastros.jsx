@@ -978,9 +978,9 @@ const Cadastros = () => {
                   </select>
                 </div>
                 <div className="form-group" style={{ flex: 1 }}>
-                  <label>Empresa / Titular</label>
-                  <select value={servicoForm.titularNota || ''} onChange={(e) => setServicoForm(f => ({ ...f, titularNota: e.target.value }))}>
-                    <option value="">Não informado</option>
+                  <label>Empresa / Titular *</label>
+                  <select required value={servicoForm.titularNota || ''} onChange={(e) => setServicoForm(f => ({ ...f, titularNota: e.target.value }))}>
+                    <option value="">Selecione...</option>
                     <option value="LF Carvalho">LF Carvalho</option>
                     <option value="Pernambucana">Pernambucana</option>
                   </select>
