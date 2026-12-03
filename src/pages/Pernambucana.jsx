@@ -166,7 +166,7 @@ const Pernambucana = ({ onBackToGateway }) => {
     addServico, updateServico, deleteServico,
     addCompra, updateCompra, deleteCompra,
     addBoleto, updateBoleto, deleteBoleto,
-    toggleRecebivel, updateRecebivel, deleteRecebivel, deleteRecebiveisEmLote, marcarRecebiveisEmLote, baixarRecebiveisVencidosAteMes7, normalizeSector, enableRawQueries
+    toggleRecebivel, updateRecebivel, deleteRecebivel, deleteRecebiveisEmLote, marcarRecebiveisEmLote, atualizarTitularRecebiveisEmLote, baixarRecebiveisVencidosAteMes7, normalizeSector, enableRawQueries
   } = useData();
 
   useEffect(() => {
@@ -1209,6 +1209,31 @@ const Pernambucana = ({ onBackToGateway }) => {
     }
   };
 
+  const handleDefinirTitularRecebiveisSelected = async (titularNota) => {
+    if (selectedRecebiveis.length === 0) return;
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    const total = selectedRecebiveis.length;
+    setProgressModal({
+      open: true,
+      title: 'Atualizando Titular',
+      current: 0,
+      total,
+      message: `Definindo ${total} recebível(is) como "${titularNota}"...`,
+      subMessage: 'Salvando alteração em lote no banco de dados.'
+    });
+    try {
+      await atualizarTitularRecebiveisEmLote(selectedRecebiveis, titularNota);
+      triggerToast(`${total} recebível(is) definido(s) como ${titularNota}.`);
+      setSelectedRecebiveis([]);
+    } catch (err) {
+      alert('Erro ao definir titular: ' + err.message);
+    } finally {
+      isSubmittingRef.current = false;
+      setProgressModal(prev => ({ ...prev, open: false }));
+    }
+  };
+
   const handleBaixarVencidosMes7 = async () => {
     if (!window.confirm('Deseja marcar como "Recebido" todas as parcelas pendentes com vencimento até o mês 07 (Julho)?')) return;
     if (isSubmittingRef.current) return;
@@ -2225,6 +2250,20 @@ const Pernambucana = ({ onBackToGateway }) => {
           <>
             <button className="btn primary sm" onClick={handleMarcarRecebidosSelected}>
               <IconCheck /> Marcar Recebido ({selectedRecebiveis.length})
+            </button>
+            <button
+              className="btn outline sm"
+              onClick={() => handleDefinirTitularRecebiveisSelected('Pernambucana')}
+              title="Definir os recebíveis selecionados como Pernambucana"
+            >
+              Pernambucana ({selectedRecebiveis.length})
+            </button>
+            <button
+              className="btn outline sm"
+              onClick={() => handleDefinirTitularRecebiveisSelected('LF Carvalho')}
+              title="Definir os recebíveis selecionados como LF Carvalho"
+            >
+              LF Carvalho ({selectedRecebiveis.length})
             </button>
             <button className="btn danger sm" onClick={handleDeleteSelectedRecebiveis}>
               <IconTrash /> Excluir ({selectedRecebiveis.length})

@@ -881,6 +881,14 @@ export const DataProvider = ({ children }) => {
     await Promise.all(promises);
   };
 
+  const atualizarTitularRecebiveisEmLote = async (ids, titularNota) => {
+    const now = new Date().toISOString();
+    const promises = (ids || []).map(id =>
+      setDoc(doc(db, 'p_recebiveis', id), { titularNota: titularNota || '', atualizadoEm: now }, { merge: true })
+    );
+    await Promise.all(promises);
+  };
+
   const baixarRecebiveisVencidosAteMes7 = async () => {
     const hojeStr = new Date().toISOString().split('T')[0];
     const pendentes = recebiveis.filter(r => {
@@ -1190,6 +1198,7 @@ export const DataProvider = ({ children }) => {
     deleteRecebivel,
     deleteRecebiveisEmLote,
     marcarRecebiveisEmLote,
+    atualizarTitularRecebiveisEmLote,
     baixarRecebiveisVencidosAteMes7,
     clearAll,
     importRawData,
