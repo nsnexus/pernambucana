@@ -829,6 +829,40 @@ export const DataProvider = ({ children }) => {
     await setDoc(docRef, { status: newStatus, dataRecebimento }, { merge: true });
   };
 
+  const updateRecebivel = async (id, data) => {
+    const oldDoc = recebiveis.find(r => r.id === id);
+    const docRef = doc(db, 'p_recebiveis', id);
+    const updateData = {
+      ...data,
+      atualizadoEm: new Date().toISOString()
+    };
+    if (data.setor) {
+      updateData.setor = normalizeSector(data.setor);
+    }
+    if ('valorParcela' in data) {
+      updateData.valorParcela = parseFloat(data.valorParcela) || 0;
+    }
+    if ('parcela' in data) {
+      updateData.parcela = parseInt(data.parcela, 10) || 1;
+    }
+    if ('totalParcelas' in data) {
+      updateData.totalParcelas = parseInt(data.totalParcelas, 10) || 1;
+    }
+    if ('dataVencimento' in data && data.dataVencimento) {
+      const mIdx = parseInt(String(data.dataVencimento).split('-')[1], 10) - 1;
+      updateData.mesVencimento = MONTHS[mIdx] || '';
+    }
+    if ('status' in data) {
+      if (data.status === 'Pendente') {
+        updateData.dataRecebimento = '';
+      } else if (data.status === 'Recebido' && !('dataRecebimento' in data)) {
+        updateData.dataRecebimento = oldDoc?.dataRecebimento || new Date().toISOString().split('T')[0];
+      }
+    }
+    await setDoc(docRef, updateData, { merge: true });
+    return updateData;
+  };
+
   const deleteRecebivel = async (id) => {
     await deleteDoc(doc(db, 'p_recebiveis', id));
   };
@@ -1152,6 +1186,7 @@ export const DataProvider = ({ children }) => {
     updateBoleto,
     deleteBoleto,
     toggleRecebivel,
+    updateRecebivel,
     deleteRecebivel,
     deleteRecebiveisEmLote,
     marcarRecebiveisEmLote,

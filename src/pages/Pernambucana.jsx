@@ -166,7 +166,7 @@ const Pernambucana = ({ onBackToGateway }) => {
     addServico, updateServico, deleteServico,
     addCompra, updateCompra, deleteCompra,
     addBoleto, updateBoleto, deleteBoleto,
-    toggleRecebivel, deleteRecebivel, deleteRecebiveisEmLote, marcarRecebiveisEmLote, baixarRecebiveisVencidosAteMes7, normalizeSector, enableRawQueries
+    toggleRecebivel, updateRecebivel, deleteRecebivel, deleteRecebiveisEmLote, marcarRecebiveisEmLote, baixarRecebiveisVencidosAteMes7, normalizeSector, enableRawQueries
   } = useData();
 
   useEffect(() => {
@@ -271,6 +271,7 @@ const Pernambucana = ({ onBackToGateway }) => {
   const [isSavingServico, setIsSavingServico] = useState(false);
   const [isSavingCompra, setIsSavingCompra] = useState(false);
   const [isSavingBoleto, setIsSavingBoleto] = useState(false);
+  const [isSavingRecebivel, setIsSavingRecebivel] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [isSavingGrid, setIsSavingGrid] = useState(false);
   const [progressModal, setProgressModal] = useState({ open: false, title: '', current: 0, total: 0, message: '', subMessage: '' });
@@ -304,6 +305,14 @@ const Pernambucana = ({ onBackToGateway }) => {
   });
   const [categoriaFilter, setCategoriaFilter] = useState('all');
   const [formaCompraFilter, setFormaCompraFilter] = useState('all'); // all | vista | prazo
+
+  const [recebivelModal, setRecebivelModal] = useState(false);
+  const [recebivelEditId, setRecebivelEditId] = useState(null);
+  const [recebivelForm, setRecebivelForm] = useState({
+    os: '', setor: 'Mecanica', titularNota: '', cliente: '', descricao: '',
+    parcela: 1, totalParcelas: 1, valorParcela: 0, dataVencimento: '',
+    status: 'Pendente', dataRecebimento: ''
+  });
 
   // Excel paste import modal
   const [importModal, setImportModal] = useState(false);
@@ -928,6 +937,50 @@ const Pernambucana = ({ onBackToGateway }) => {
     setBoletoModal(true);
   };
 
+  const openEditRecebivel = (item) => {
+    setRecebivelEditId(item.id);
+    setRecebivelForm({
+      os: item.os || '',
+      setor: item.setor || 'Mecanica',
+      titularNota: item.titularNota || servicoTitularMap.get(item.servicoId) || '',
+      cliente: item.cliente || '',
+      descricao: item.descricao || '',
+      parcela: item.parcela || 1,
+      totalParcelas: item.totalParcelas || 1,
+      valorParcela: item.valorParcela || 0,
+      dataVencimento: item.dataVencimento || '',
+      status: item.status || 'Pendente',
+      dataRecebimento: item.dataRecebimento || ''
+    });
+    setRecebivelModal(true);
+  };
+
+  const handleRecebivelSubmit = async (e) => {
+    e.preventDefault();
+    if (!recebivelEditId || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setIsSavingRecebivel(true);
+    setProgressModal({
+      open: true,
+      title: 'Atualizando Recebível',
+      current: 0,
+      total: 0,
+      message: 'Salvando alterações da parcela...',
+      subMessage: 'Aguarde um momento.'
+    });
+    try {
+      await updateRecebivel(recebivelEditId, recebivelForm);
+      triggerToast('Recebível atualizado com sucesso.');
+      setRecebivelModal(false);
+    } catch (err) {
+      alert(err.message || 'Erro ao atualizar recebível.');
+    } finally {
+      setIsSavingRecebivel(false);
+      isSubmittingRef.current = false;
+      setProgressModal(prev => ({ ...prev, open: false }));
+    }
+  };
+
   const handleBoletoSubmit = async (e) => {
     e.preventDefault();
     if (isSubmittingRef.current) return;
@@ -1039,6 +1092,9 @@ const Pernambucana = ({ onBackToGateway }) => {
         if ('valorOS' in changes) changes.valorOS = parseFloat(changes.valorOS) || 0;
         if ('valorProduto' in changes) changes.valorProduto = parseFloat(changes.valorProduto) || 0;
         if ('valorBoleto' in changes) changes.valorBoleto = parseFloat(changes.valorBoleto) || 0;
+        if ('valorParcela' in changes) changes.valorParcela = parseFloat(changes.valorParcela) || 0;
+        if ('parcela' in changes) changes.parcela = parseInt(changes.parcela, 10) || 1;
+        if ('totalParcelas' in changes) changes.totalParcelas = parseInt(changes.totalParcelas, 10) || 1;
 
         if ('setor' in changes) {
           if (activeTab === 'boletos') {
@@ -1051,6 +1107,7 @@ const Pernambucana = ({ onBackToGateway }) => {
         if (activeTab === 'servicos') await updateServico(id, changes);
         else if (activeTab === 'compras') await updateCompra(id, changes);
         else if (activeTab === 'boletos') await updateBoleto(id, changes);
+        else if (activeTab === 'recebiveis') await updateRecebivel(id, changes);
       }
       triggerToast('Alterações salvas com sucesso.');
       setGridEditMode(false);
@@ -2179,7 +2236,7 @@ const Pernambucana = ({ onBackToGateway }) => {
             <IconCheck /> Baixar Vencidos (≤ Mês 07)
           </button>
         )}
-        {['servicos', 'compras', 'boletos'].includes(activeTab) && (
+        {['servicos', 'compras', 'boletos', 'recebiveis'].includes(activeTab) && (
           <button
             className={`btn outline sm ${gridEditMode ? 'active' : ''}`}
             onClick={() => {
@@ -2194,7 +2251,7 @@ const Pernambucana = ({ onBackToGateway }) => {
             {gridEditMode ? <><IconCheck /> Sair Edição</> : <><IconEdit /> Edição Rápida</>}
           </button>
         )}
-        {['servicos', 'compras', 'boletos'].includes(activeTab) && (
+        {['servicos', 'compras', 'boletos', 'recebiveis'].includes(activeTab) && (
           <button className="btn outline sm" onClick={openImportModal} title="Importar dados copiados do Excel">
             <IconExcel /> Importar Excel
           </button>
@@ -2204,7 +2261,7 @@ const Pernambucana = ({ onBackToGateway }) => {
             📥 Puxar Retífica
           </button>
         )}
-        {['servicos', 'compras', 'boletos'].includes(activeTab) && (
+        {['servicos', 'compras', 'boletos', 'recebiveis'].includes(activeTab) && (
           <button
             className="btn warning sm"
             onClick={() => setDuplicateModal(true)}
@@ -3104,6 +3161,15 @@ const Pernambucana = ({ onBackToGateway }) => {
               </div>
               {renderFilters(true)}
 
+              {gridEditMode && (
+                <div className="grid-save-bar glass">
+                  <span>Modo edição de planilha ativo. Modifique os valores abaixo.</span>
+                  <button className="btn" disabled={isSavingGrid} onClick={saveGridChanges}>
+                    {isSavingGrid ? <><span className="btn-spinner"></span> Salvando...</> : 'Salvar Alterações'}
+                  </button>
+                </div>
+              )}
+
               {(() => {
                 const rFiltered = filteredRecebiveis;
                 const pendente = rFiltered.filter(r => r.status === 'Pendente').reduce((sum, r) => sum + (parseFloat(r.valorParcela) || 0), 0);
@@ -3217,9 +3283,12 @@ const Pernambucana = ({ onBackToGateway }) => {
                     </thead>
                     <tbody>
                       {p.paginated.map(item => {
+                        const hasChanges = !!gridChanges[item.id];
+                        const rowData = { ...item, ...(gridChanges[item.id] || {}) };
+                        const titularAtual = rowData.titularNota !== undefined ? rowData.titularNota : (item.titularNota || servicoTitularMap.get(item.servicoId) || '');
                         const isVencido = item.status === 'Pendente' && item.dataVencimento < hoje;
                         return (
-                          <tr key={item.id} style={isVencido ? { background: 'rgba(244,63,94,.06)' } : {}}>
+                          <tr key={item.id} className={hasChanges ? 'grid-changed-row' : ''} style={!hasChanges && isVencido ? { background: 'rgba(244,63,94,.06)' } : {}}>
                             <td style={{ textAlign: 'center' }}>
                               <input
                                 type="checkbox"
@@ -3227,31 +3296,99 @@ const Pernambucana = ({ onBackToGateway }) => {
                                 onChange={() => setSelectedRecebiveis(prev => prev.includes(item.id) ? prev.filter(x => x !== item.id) : [...prev, item.id])}
                               />
                             </td>
-                            <td>{item.os || '-'}</td>
-                            <td>{DEPT_LABELS[item.setor] || item.setor}</td>
-                            <td><span style={{ fontWeight: (item.titularNota || servicoTitularMap.get(item.servicoId)) ? '600' : 'normal' }}>{item.titularNota || servicoTitularMap.get(item.servicoId) || '-'}</span></td>
-                            <td className="cell-truncate" title={item.cliente || ''}>{item.cliente || '-'}</td>
-                            <td className="cell-truncate" title={item.descricao || ''}>{item.descricao || '-'}</td>
-                            <td><strong>{item.parcela}/{item.totalParcelas}</strong></td>
-                            <td><strong>{fmtMoney.format(item.valorParcela)}</strong></td>
-                            <td style={isVencido ? { color: 'var(--red)', fontWeight: 800 } : {}}>{formatDateBR(item.dataVencimento)}</td>
                             <td>
-                              <button
-                                className={`status-badge ${isVencido ? 'vencido' : item.status === 'Recebido' ? 'recebido' : 'pendente'}`}
-                                onClick={() => {
-                                  const newStatus = item.status === 'Recebido' ? 'Pendente' : 'Recebido';
-                                  toggleRecebivel(item.id, newStatus).then(() => triggerToast(`Status da parcela atualizado.`));
-                                }}
-                                title="Clique para alternar status de pagamento"
-                              >
-                                {isVencido ? '⚠ Vencido' : item.status === 'Recebido' ? '✓ Recebido' : '◌ Pendente'}
-                              </button>
+                              {gridEditMode ? (
+                                <input type="text" value={rowData.os || ''} onChange={e => handleGridCellChange(item.id, 'os', e.target.value)} className="ag-grid-input" style={{ width: '80px' }} />
+                              ) : (
+                                item.os || '-'
+                              )}
                             </td>
-                            <td>{formatDateBR(item.dataRecebimento)}</td>
                             <td>
-                              <button className="btn icon-only danger" title="Excluir recebível" onClick={() => handleDeleteRecebivel(item)}>
-                                <IconTrash />
-                              </button>
+                              {gridEditMode ? (
+                                <select value={rowData.setor || 'Mecanica'} onChange={e => handleGridCellChange(item.id, 'setor', e.target.value)} className="ag-grid-input">
+                                  {DEPARTMENTS.map(d => <option key={d} value={d}>{DEPT_LABELS[d]}</option>)}
+                                </select>
+                              ) : (
+                                DEPT_LABELS[item.setor] || item.setor
+                              )}
+                            </td>
+                            <td>
+                              {gridEditMode ? (
+                                <select value={titularAtual} onChange={e => handleGridCellChange(item.id, 'titularNota', e.target.value)} className="ag-grid-input">
+                                  <option value="">-</option>
+                                  <option value="LF Carvalho">LF Carvalho</option>
+                                  <option value="Pernambucana">Pernambucana</option>
+                                </select>
+                              ) : (
+                                <span style={{ fontWeight: titularAtual ? '600' : 'normal' }}>{titularAtual || '-'}</span>
+                              )}
+                            </td>
+                            <td className={gridEditMode ? '' : 'cell-truncate'} title={!gridEditMode ? (item.cliente || '') : undefined}>
+                              {gridEditMode ? (
+                                <input type="text" value={rowData.cliente || ''} onChange={e => handleGridCellChange(item.id, 'cliente', e.target.value)} className="ag-grid-input" />
+                              ) : (
+                                item.cliente || '-'
+                              )}
+                            </td>
+                            <td className={gridEditMode ? '' : 'cell-truncate'} title={!gridEditMode ? (item.descricao || '') : undefined}>
+                              {gridEditMode ? (
+                                <input type="text" value={rowData.descricao || ''} onChange={e => handleGridCellChange(item.id, 'descricao', e.target.value)} className="ag-grid-input" />
+                              ) : (
+                                item.descricao || '-'
+                              )}
+                            </td>
+                            <td><strong>{item.parcela}/{item.totalParcelas}</strong></td>
+                            <td>
+                              {gridEditMode ? (
+                                <input type="number" step="0.01" value={rowData.valorParcela ?? 0} onChange={e => handleGridCellChange(item.id, 'valorParcela', e.target.value)} className="ag-grid-input" style={{ width: '95px', fontWeight: 'bold' }} />
+                              ) : (
+                                <strong>{fmtMoney.format(item.valorParcela)}</strong>
+                              )}
+                            </td>
+                            <td style={!gridEditMode && isVencido ? { color: 'var(--red)', fontWeight: 800 } : {}}>
+                              {gridEditMode ? (
+                                <input type="date" value={rowData.dataVencimento || ''} onChange={e => handleGridCellChange(item.id, 'dataVencimento', e.target.value)} className="ag-grid-input" />
+                              ) : (
+                                formatDateBR(item.dataVencimento)
+                              )}
+                            </td>
+                            <td>
+                              {gridEditMode ? (
+                                <select value={rowData.status || 'Pendente'} onChange={e => handleGridCellChange(item.id, 'status', e.target.value)} className="ag-grid-input">
+                                  <option value="Pendente">Pendente</option>
+                                  <option value="Recebido">Recebido</option>
+                                </select>
+                              ) : (
+                                <button
+                                  className={`status-badge ${isVencido ? 'vencido' : item.status === 'Recebido' ? 'recebido' : 'pendente'}`}
+                                  onClick={() => {
+                                    const newStatus = item.status === 'Recebido' ? 'Pendente' : 'Recebido';
+                                    toggleRecebivel(item.id, newStatus).then(() => triggerToast(`Status da parcela atualizado.`));
+                                  }}
+                                  title="Clique para alternar status de pagamento"
+                                >
+                                  {isVencido ? '⚠ Vencido' : item.status === 'Recebido' ? '✓ Recebido' : '◌ Pendente'}
+                                </button>
+                              )}
+                            </td>
+                            <td>
+                              {gridEditMode ? (
+                                <input type="date" value={rowData.dataRecebimento || ''} onChange={e => handleGridCellChange(item.id, 'dataRecebimento', e.target.value)} className="ag-grid-input" />
+                              ) : (
+                                formatDateBR(item.dataRecebimento)
+                              )}
+                            </td>
+                            <td>
+                              <div className="ag-table-actions">
+                                {!gridEditMode && (
+                                  <button className="btn icon-only edit" title="Editar recebível" onClick={() => openEditRecebivel(item)}>
+                                    <IconEdit />
+                                  </button>
+                                )}
+                                <button className="btn icon-only danger" title="Excluir recebível" onClick={() => handleDeleteRecebivel(item)}>
+                                  <IconTrash />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -3797,6 +3934,91 @@ const Pernambucana = ({ onBackToGateway }) => {
               <button className="btn ghost" type="button" disabled={isSavingBoleto} onClick={() => setBoletoModal(false)}>Cancelar</button>
               <button className="btn primary" type="submit" disabled={isSavingBoleto || boletoForm.setores.length === 0}>
                 {isSavingBoleto ? <><span className="btn-spinner"></span> Salvando...</> : 'Confirmar'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Recebível Modal */}
+      {recebivelModal && (
+        <div className="modal show">
+          <div className="modal-backdrop" onClick={() => setRecebivelModal(false)}></div>
+          <form className="modal-form-card glass" onSubmit={handleRecebivelSubmit} style={{ zIndex: 10 }}>
+            <div className="modal-header">
+              <h3>Editar Recebível</h3>
+              <button className="close" type="button" onClick={() => setRecebivelModal(false)}>×</button>
+            </div>
+
+            <div className="modal-body">
+              <div className="form-grid">
+                <div className="form-group">
+                  <label>OS</label>
+                  <input type="text" value={recebivelForm.os} onChange={e => setRecebivelForm(prev => ({ ...prev, os: e.target.value }))} />
+                </div>
+                <div className="form-group">
+                  <label>Setor</label>
+                  <select value={recebivelForm.setor} onChange={e => setRecebivelForm(prev => ({ ...prev, setor: e.target.value }))}>
+                    {DEPARTMENTS.map(d => <option key={d} value={d}>{DEPT_LABELS[d]}</option>)}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Empresa / Titular</label>
+                  <select value={recebivelForm.titularNota} onChange={e => setRecebivelForm(prev => ({ ...prev, titularNota: e.target.value }))}>
+                    <option value="">Não informado</option>
+                    <option value="LF Carvalho">LF Carvalho</option>
+                    <option value="Pernambucana">Pernambucana</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Cliente</label>
+                  <input type="text" required value={recebivelForm.cliente} onChange={e => setRecebivelForm(prev => ({ ...prev, cliente: e.target.value }))} />
+                </div>
+                <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                  <label>Descrição</label>
+                  <input type="text" value={recebivelForm.descricao} onChange={e => setRecebivelForm(prev => ({ ...prev, descricao: e.target.value }))} />
+                </div>
+                <div className="form-group">
+                  <label>Parcela</label>
+                  <input type="number" min="1" required value={recebivelForm.parcela} onChange={e => setRecebivelForm(prev => ({ ...prev, parcela: parseInt(e.target.value, 10) || 1 }))} />
+                </div>
+                <div className="form-group">
+                  <label>Total de Parcelas</label>
+                  <input type="number" min="1" required value={recebivelForm.totalParcelas} onChange={e => setRecebivelForm(prev => ({ ...prev, totalParcelas: parseInt(e.target.value, 10) || 1 }))} />
+                </div>
+                <div className="form-group">
+                  <label>Valor da Parcela</label>
+                  <input type="number" step="0.01" required value={recebivelForm.valorParcela === 0 ? '' : recebivelForm.valorParcela} onFocus={e => e.target.select()} onChange={e => setRecebivelForm(prev => ({ ...prev, valorParcela: parseFloat(e.target.value) || 0 }))} />
+                </div>
+                <div className="form-group">
+                  <label>Data de Vencimento</label>
+                  <input type="date" required value={recebivelForm.dataVencimento} onChange={e => setRecebivelForm(prev => ({ ...prev, dataVencimento: e.target.value }))} />
+                </div>
+                <div className="form-group">
+                  <label>Status</label>
+                  <select value={recebivelForm.status} onChange={e => {
+                    const novoStatus = e.target.value;
+                    setRecebivelForm(prev => ({
+                      ...prev,
+                      status: novoStatus,
+                      dataRecebimento: novoStatus === 'Recebido' ? (prev.dataRecebimento || hoje) : ''
+                    }));
+                  }}>
+                    <option value="Pendente">Pendente</option>
+                    <option value="Recebido">Recebido</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Recebido Em</label>
+                  <input type="date" value={recebivelForm.dataRecebimento} disabled={recebivelForm.status !== 'Recebido'} onChange={e => setRecebivelForm(prev => ({ ...prev, dataRecebimento: e.target.value }))} />
+                </div>
+              </div>
+            </div>
+
+            <div className="modal-footer">
+              <button className="btn ghost" type="button" disabled={isSavingRecebivel} onClick={() => setRecebivelModal(false)}>Cancelar</button>
+              <button className="btn primary" type="submit" disabled={isSavingRecebivel}>
+                {isSavingRecebivel ? <><span className="btn-spinner"></span> Salvando...</> : 'Confirmar'}
               </button>
             </div>
           </form>
