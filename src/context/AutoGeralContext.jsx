@@ -461,7 +461,17 @@ export const AutoGeralProvider = ({ children }) => {
     const isPrazo = String(s.formaCompra || '').toLowerCase().includes('prazo');
     const existentes = recebiveis.filter(r => r.servicoId === servicoId);
 
-    if (!isPrazo || !s.vendaValidada) return { aviso: null };
+    if (!isPrazo) {
+      const pendentes = existentes.filter(r => r.status !== 'Recebido');
+      for (const r of pendentes) await deleteDoc(doc(db, 'ag_recebiveis', r.id));
+      const jaRecebidos = existentes.some(r => r.status === 'Recebido');
+      if (jaRecebidos) {
+        return { aviso: 'Serviço alterado para À vista. Parcelas pendentes foram removidas, mas há parcelas já recebidas em Recebíveis.' };
+      }
+      return { aviso: null };
+    }
+
+    if (!s.vendaValidada) return { aviso: null };
 
     const parcelas = parseInt(s.numParcelas) || 1;
     const baseDate = s.dataNotaFiscal || s.data;

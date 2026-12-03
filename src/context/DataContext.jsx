@@ -674,7 +674,17 @@ export const DataProvider = ({ children }) => {
     const isPrazo = String(s.pagamento || '').toLowerCase().includes('prazo');
     const existentes = recebiveis.filter(r => r.servicoId === servicoId);
 
-    if (!isPrazo || !s.vendaValidada) {
+    if (!isPrazo) {
+      const pendentes = existentes.filter(r => r.status !== 'Recebido');
+      for (const r of pendentes) await deleteDoc(doc(db, 'p_recebiveis', r.id));
+      const jaRecebidos = existentes.some(r => r.status === 'Recebido');
+      if (jaRecebidos) {
+        return { aviso: 'Serviço alterado para À vista. Parcelas pendentes foram removidas, mas há parcelas já recebidas em Recebíveis.' };
+      }
+      return { aviso: null };
+    }
+
+    if (!s.vendaValidada) {
       return { aviso: null };
     }
 
