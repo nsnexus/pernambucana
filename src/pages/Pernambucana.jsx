@@ -1075,6 +1075,7 @@ const Pernambucana = ({ onBackToGateway }) => {
       message: 'Iniciando atualização de registros...',
       subMessage: 'Por favor, aguarde a gravação no banco para evitar inconsistências.'
     });
+    const avisos = [];
     try {
       for (let i = 0; i < list.length; i++) {
         const [id, changes] = list[i];
@@ -1095,6 +1096,19 @@ const Pernambucana = ({ onBackToGateway }) => {
         if ('valorParcela' in changes) changes.valorParcela = parseFloat(changes.valorParcela) || 0;
         if ('parcela' in changes) changes.parcela = parseInt(changes.parcela, 10) || 1;
         if ('totalParcelas' in changes) changes.totalParcelas = parseInt(changes.totalParcelas, 10) || 1;
+        if ('numParcelas' in changes) changes.numParcelas = parseInt(changes.numParcelas, 10) || 0;
+
+        if (activeTab === 'servicos' && ('pagamento' in changes || 'numParcelas' in changes)) {
+          const original = rawServicos.find(s => s.id === id) || {};
+          const pagamentoFinal = 'pagamento' in changes ? changes.pagamento : original.pagamento;
+          const ehPrazo = String(pagamentoFinal || '').toLowerCase().includes('prazo');
+          if (ehPrazo) {
+            const n = 'numParcelas' in changes ? changes.numParcelas : (parseInt(original.numParcelas, 10) || 0);
+            if (n < 1) changes.numParcelas = 1;
+          } else {
+            changes.numParcelas = 0;
+          }
+        }
 
         if ('setor' in changes) {
           if (activeTab === 'boletos') {
@@ -1104,12 +1118,15 @@ const Pernambucana = ({ onBackToGateway }) => {
           }
         }
 
-        if (activeTab === 'servicos') await updateServico(id, changes);
+        if (activeTab === 'servicos') {
+          const res = await updateServico(id, changes);
+          if (res?.aviso) avisos.push(res.aviso);
+        }
         else if (activeTab === 'compras') await updateCompra(id, changes);
         else if (activeTab === 'boletos') await updateBoleto(id, changes);
         else if (activeTab === 'recebiveis') await updateRecebivel(id, changes);
       }
-      triggerToast('Alterações salvas com sucesso.');
+      triggerToast(avisos.length > 0 ? avisos[0] : 'Alterações salvas com sucesso.');
       setGridEditMode(false);
       setGridChanges({});
     } catch (err) {
@@ -2570,7 +2587,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                         </th>
                         <th>Data</th><th>Setor</th><th>Titular</th><th>Cliente</th><th>Descrição</th>
                         <th>Tipo de Serviço</th><th>Qtd</th><th>OS</th><th>Valor Unit.</th>
-                        <th>Valor Total</th><th>Desconto</th><th>Pagamento</th><th>Produtivo</th>
+                        <th>Valor Total</th><th>Desconto</th><th>Pagamento</th><th>Parcelas</th><th>Produtivo</th>
                         <th>Material</th><th>NF</th><th>Data NF</th><th>Validada</th><th>Ações</th>
                       </tr>
                     </thead>
@@ -2696,6 +2713,15 @@ const Pernambucana = ({ onBackToGateway }) => {
                                 item.pagamento || 'À vista'
                               )}
                             </td>
+                            <td style={{ textAlign: 'center' }}>
+                              {String(rowData.pagamento || '').toLowerCase().includes('prazo') ? (
+                                gridEditMode ? (
+                                  <input type="number" min="1" value={rowData.numParcelas || ''} placeholder="1" onFocus={e => e.target.select()} onChange={e => handleGridCellChange(item.id, 'numParcelas', parseInt(e.target.value, 10) || 0)} className="ag-grid-input" style={{ width: '60px' }} />
+                                ) : (
+                                  `${parseInt(item.numParcelas, 10) || 1}x`
+                                )
+                              ) : '1x'}
+                            </td>
                             <td>
                               {gridEditMode ? (
                                 <input type="text" value={rowData.produtivo || ''} onChange={e => handleGridCellChange(item.id, 'produtivo', e.target.value)} className="ag-grid-input" />
@@ -2754,7 +2780,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                         );
                       })}
                       {p.paginated.length === 0 && (
-                        <tr><td colSpan="18" style={{ textAlign: 'center', color: 'var(--muted)', padding: '32px' }}>Nenhum serviço encontrado.</td></tr>
+                        <tr><td colSpan="20" style={{ textAlign: 'center', color: 'var(--muted)', padding: '32px' }}>Nenhum serviço encontrado.</td></tr>
                       )}
                     </tbody>
                   </table>
