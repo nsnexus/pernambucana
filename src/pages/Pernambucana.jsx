@@ -5,6 +5,10 @@ import TopNav from '../components/TopNav';
 import ProgressModal from '../components/ProgressModal';
 import InfoHint from '../components/InfoHint';
 import { carregarAbaRetifica, parseServicosRetifica, parseComprasRetifica } from '../utils/retificaSheet';
+import {
+  sincronizarPendentes, ouvirPendentes, contarPendentes, salvarItemPendente,
+  rejeitarPendentes, restaurarPendentes, removerPendentes,
+} from '../utils/retificaPendentes';
 import { IconPrinter, IconEdit, IconTrash, IconPlus, IconSearch, IconExcel, IconCheck } from '../components/Icons';
 import { Bar, Pie } from 'react-chartjs-2';
 import {
@@ -321,14 +325,19 @@ const Pernambucana = ({ onBackToGateway }) => {
   const [importPreview, setImportPreview] = useState(null);
   const [parsedImportItems, setParsedImportItems] = useState([]);
 
-  // Importação da planilha da Retífica (Google Sheets do formulário)
+  // Pendentes da planilha da Retífica (Google Sheets do formulário): o que é
+  // puxado fica numa fila salva no Firestore até um admin aprovar ou rejeitar.
   const [retificaModal, setRetificaModal] = useState(false);
   const [retificaAba, setRetificaAba] = useState('servicos');
+  const [retificaStatus, setRetificaStatus] = useState('pendente');
   const [retificaLoading, setRetificaLoading] = useState(false);
   const [retificaMsg, setRetificaMsg] = useState(null);
-  const [retificaItems, setRetificaItems] = useState([]);
+  const [retificaFila, setRetificaFila] = useState([]);
+  const [retificaSel, setRetificaSel] = useState(() => new Set());
+  const [retificaDrafts, setRetificaDrafts] = useState({});
   const [retificaPage, setRetificaPage] = useState(1);
   const [retificaMarcarValidada, setRetificaMarcarValidada] = useState(false);
+  const [retificaContagem, setRetificaContagem] = useState(null);
   const RETIFICA_PAGE_SIZE = 50;
 
   // Duplicate check modal state
@@ -1758,36 +1767,59 @@ const Pernambucana = ({ onBackToGateway }) => {
     }
   };
 
-  // ── IMPORTAÇÃO PLANILHA RETÍFICA ──
-  const abrirRetificaImport = (aba) => {
-    setRetificaAba(aba === 'compras' ? 'compras' : 'servicos');
-    setRetificaItems([]);
-    setRetificaMsg(null);
-    setRetificaPage(1);
-    setRetificaMarcarValidada(false);
-    setRetificaModal(true);
+  // ── PENDENTES DA PLANILHA RETÍFICA ──
+  const atualizarContagemRetifica = () => {
+    if (!currentUser?.isAdmin) return;
+    contarPendentes().then(setRetificaContagem).catch(err => console.error('Erro ao contar pendentes da Retífica:', err));
   };
 
-  const puxarRetifica = async () => {
+  useEffect(() => {
+    atualizarContagemRetifica();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.isAdmin]);
+
+  // Fila em tempo real enquanto a janela está aberta
+  useEffect(() => {
+    if (!retificaModal) return undefined;
+    const unsub = ouvirPendentes(retificaAba, retificaStatus, (list) => {
+      setRetificaFila(list);
+      setRetificaSel(prev => {
+        const ids = new Set(list.map(p => p.id));
+        return new Set([...prev].filter(id => ids.has(id)));
+      });
+    }, (err) => setRetificaMsg('Erro ao ler a fila de pendentes: ' + err.message));
+    return () => unsub();
+  }, [retificaModal, retificaAba, retificaStatus]);
+
+  const puxarRetifica = async (aba = retificaAba) => {
+    if (loading) {
+      setRetificaMsg('Aguarde os dados do sistema terminarem de carregar antes de puxar a planilha.');
+      return;
+    }
     setRetificaLoading(true);
-    setRetificaMsg('Carregando planilha...');
+    setRetificaMsg('Puxando a planilha...');
     try {
-      const { rows } = await carregarAbaRetifica(retificaAba);
-      const parsed = retificaAba === 'compras' ? parseComprasRetifica(rows) : parseServicosRetifica(rows);
-
-      // Só o que ainda não foi para o sistema — compara pela chave da linha
-      const base = retificaAba === 'compras' ? allCompras : allServicos;
-      const jaImportadas = new Set(base.map(x => x.sheetKey).filter(Boolean));
-      const novos = parsed.filter(p => !jaImportadas.has(p.sheetKey)).map(p => ({ ...p, _incluir: true }));
-
-      setRetificaItems(novos);
-      setRetificaPage(1);
-      const total = parsed.length;
-      setRetificaMsg(
-        novos.length === 0
-          ? `Nenhum lançamento novo. ${total} linhas na planilha já estão no sistema.`
-          : `${novos.length} lançamento(s) novo(s) de ${total} na planilha. Revise/edite abaixo e carregue.`
-      );
+      const { cols, rows } = await carregarAbaRetifica(aba);
+      const parsed = aba === 'compras' ? parseComprasRetifica(rows, cols) : parseServicosRetifica(rows, cols);
+      const base = aba === 'compras' ? allCompras : allServicos;
+      const res = await sincronizarPendentes({
+        aba,
+        parsed,
+        base,
+        usuario: currentUser?.email,
+        // Proteção: muitas linhas novas de uma vez costuma indicar base incompleta
+        confirmar: async (n) => n <= 300 || window.confirm(`A planilha tem ${n} linhas que ainda não estão no sistema nem na fila. Colocar todas em pendentes?`),
+      });
+      if (res.cancelado) {
+        setRetificaMsg('Nada foi colocado em pendentes.');
+      } else {
+        setRetificaMsg(
+          res.novos === 0
+            ? `Nenhuma linha nova na planilha (${res.total} linhas: ${res.jaNaBase} já no sistema, ${res.jaNaFila} já na fila).`
+            : `${res.novos} linha(s) nova(s) da planilha entraram em pendentes.`
+        );
+      }
+      atualizarContagemRetifica();
     } catch (err) {
       setRetificaMsg('Erro: ' + err.message);
     } finally {
@@ -1795,40 +1827,117 @@ const Pernambucana = ({ onBackToGateway }) => {
     }
   };
 
-  const editarRetificaItem = (idxGlobal, patch) => {
-    setRetificaItems(prev => prev.map((it, i) => i === idxGlobal ? { ...it, ...patch } : it));
+  const abrirRetificaImport = (aba) => {
+    const a = aba === 'compras' ? 'compras' : 'servicos';
+    setRetificaAba(a);
+    setRetificaStatus('pendente');
+    setRetificaFila([]);
+    setRetificaSel(new Set());
+    setRetificaDrafts({});
+    setRetificaMsg(null);
+    setRetificaPage(1);
+    setRetificaMarcarValidada(false);
+    setRetificaModal(true);
+    puxarRetifica(a);
   };
 
-  const confirmarRetificaImport = async () => {
-    const incluir = retificaItems.filter(it => it._incluir);
-    if (incluir.length === 0 || isSubmittingRef.current) return;
-    if (!window.confirm(`Carregar ${incluir.length} lançamento(s) da Retífica para o sistema?`)) return;
+  const fecharRetifica = () => {
+    setRetificaModal(false);
+    atualizarContagemRetifica();
+  };
+
+  const itemRetifica = (p) => retificaDrafts[p.id] || p.item;
+
+  const editarRetificaItem = (p, patch) => {
+    setRetificaDrafts(prev => ({ ...prev, [p.id]: { ...(prev[p.id] || p.item), ...patch } }));
+  };
+
+  // Grava a edição na fila (ao sair do campo)
+  const salvarRetificaItem = async (p, item = retificaDrafts[p.id]) => {
+    if (!item) return;
+    try {
+      await salvarItemPendente(p.id, item, currentUser?.email);
+      setRetificaDrafts(prev => {
+        if (prev[p.id] !== item) return prev;
+        const { [p.id]: _, ...rest } = prev;
+        return rest;
+      });
+    } catch (err) {
+      setRetificaMsg('Erro ao salvar edição: ' + err.message);
+    }
+  };
+
+  const editarESalvarRetifica = (p, patch) => {
+    const item = { ...itemRetifica(p), ...patch };
+    setRetificaDrafts(prev => ({ ...prev, [p.id]: item }));
+    salvarRetificaItem(p, item);
+  };
+
+  const toggleRetificaSel = (id) => {
+    setRetificaSel(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const selecionadosRetifica = () => retificaFila.filter(p => retificaSel.has(p.id));
+
+  const aprovarRetifica = async () => {
+    const sel = selecionadosRetifica();
+    if (sel.length === 0 || isSubmittingRef.current) return;
+    if (retificaAba === 'servicos') {
+      const semTitular = sel.filter(p => !itemRetifica(p).titularNota).length;
+      if (semTitular > 0) {
+        alert(`${semTitular} serviço(s) selecionado(s) sem Empresa / Titular. Preencha a coluna Empresa antes de aprovar.`);
+        return;
+      }
+    }
+    if (!window.confirm(`Aprovar ${sel.length} lançamento(s) da Retífica e gravar na base?`)) return;
     isSubmittingRef.current = true;
     setIsImporting(true);
-    setProgressModal({ open: true, title: 'Importando planilha da Retífica', current: 0, total: incluir.length, message: 'Iniciando...', subMessage: 'Não feche a página.' });
+    const titulo = 'Aprovando pendentes da Retífica';
+    setProgressModal({ open: true, title: titulo, current: 0, total: sel.length, message: 'Iniciando...', subMessage: 'Não feche a página.' });
+    let count = 0;
     try {
-      let count = 0;
-      for (let i = 0; i < incluir.length; i++) {
-        const { _incluir, ...item } = incluir[i];
-        item.setor = 'Retifica';
-        setProgressModal({ open: true, title: 'Importando planilha da Retífica', current: i + 1, total: incluir.length, message: `Gravando (${i + 1}/${incluir.length}): ${item.cliente || item.fornecedor || item.descricao || ''}`, subMessage: 'Não feche a página.' });
-        if (retificaAba === 'compras') {
+      for (let i = 0; i < sel.length; i++) {
+        const p = sel[i];
+        const item = { ...itemRetifica(p), setor: 'Retifica' };
+        setProgressModal({ open: true, title: titulo, current: i + 1, total: sel.length, message: `Gravando (${i + 1}/${sel.length}): ${item.cliente || item.fornecedor || item.descricao || ''}`, subMessage: 'Não feche a página.' });
+        if (p.aba === 'compras') {
           await addCompra(item);
         } else {
           const ehPrazo = String(item.pagamento).toLowerCase().includes('prazo');
           await addServico({ ...item, vendaValidada: ehPrazo ? retificaMarcarValidada : false });
         }
+        await removerPendentes([p.id]);
         count++;
       }
-      triggerToast(`${count} lançamento(s) da Retífica importado(s).`);
-      setRetificaModal(false);
-      setRetificaItems([]);
+      triggerToast(`${count} lançamento(s) da Retífica aprovado(s) e gravado(s).`);
     } catch (err) {
-      alert('Erro na importação: ' + err.message);
+      alert(`Erro na aprovação (${count} gravado(s) antes do erro): ` + err.message);
     } finally {
+      setRetificaSel(new Set());
       setIsImporting(false);
       isSubmittingRef.current = false;
       setProgressModal(prev => ({ ...prev, open: false }));
+      atualizarContagemRetifica();
+    }
+  };
+
+  const mudarStatusRetifica = async (acao) => {
+    const ids = selecionadosRetifica().map(p => p.id);
+    if (ids.length === 0) return;
+    const rejeitar = acao === 'rejeitar';
+    if (rejeitar && !window.confirm(`Rejeitar ${ids.length} lançamento(s)? Eles não voltam para pendentes na próxima puxada (dá para restaurar em "Rejeitados").`)) return;
+    try {
+      if (rejeitar) await rejeitarPendentes(ids, currentUser?.email);
+      else await restaurarPendentes(ids, currentUser?.email);
+      setRetificaSel(new Set());
+      triggerToast(`${ids.length} lançamento(s) ${rejeitar ? 'rejeitado(s)' : 'devolvido(s) para pendentes'}.`);
+      atualizarContagemRetifica();
+    } catch (err) {
+      alert('Erro: ' + err.message);
     }
   };
 
@@ -2313,8 +2422,8 @@ const Pernambucana = ({ onBackToGateway }) => {
           </button>
         )}
         {['servicos', 'compras'].includes(activeTab) && currentUser?.isAdmin && (
-          <button className="btn outline sm" onClick={() => abrirRetificaImport(activeTab)} title="Puxar lançamentos da planilha do formulário da Retífica">
-            📥 Puxar Retífica
+          <button className="btn outline sm" onClick={() => abrirRetificaImport(activeTab)} title="Puxar a planilha da Retífica para pendentes e validar">
+            📥 Pendentes Retífica{retificaContagem ? ` (${retificaContagem})` : ''}
           </button>
         )}
         {['servicos', 'compras', 'boletos', 'recebiveis'].includes(activeTab) && (
@@ -4128,32 +4237,35 @@ const Pernambucana = ({ onBackToGateway }) => {
         </div>
       )}
 
-      {/* Importar da planilha da Retífica */}
+      {/* Pendentes da planilha da Retífica */}
       {retificaModal && (() => {
-        const incluidos = retificaItems.filter(it => it._incluir).length;
-        const totalPages = Math.max(1, Math.ceil(retificaItems.length / RETIFICA_PAGE_SIZE));
+        const ehPendentes = retificaStatus === 'pendente';
+        const totalPages = Math.max(1, Math.ceil(retificaFila.length / RETIFICA_PAGE_SIZE));
         const page = Math.min(retificaPage, totalPages);
         const start = (page - 1) * RETIFICA_PAGE_SIZE;
-        const visiveis = retificaItems.slice(start, start + RETIFICA_PAGE_SIZE);
+        const visiveis = retificaFila.slice(start, start + RETIFICA_PAGE_SIZE);
         const ehCompras = retificaAba === 'compras';
-        const setItem = (globalIdx, patch) => editarRetificaItem(globalIdx, patch);
+        const nSel = retificaFila.filter(p => retificaSel.has(p.id)).length;
+        const todosVisiveisSel = visiveis.length > 0 && visiveis.every(p => retificaSel.has(p.id));
         return (
         <div className="modal show">
-          <div className="modal-backdrop" onClick={() => !isImporting && setRetificaModal(false)}></div>
+          <div className="modal-backdrop" onClick={() => !isImporting && fecharRetifica()}></div>
           <div className="modal-form-card glass" style={{ zIndex: 10, width: 'min(1200px, 96vw)', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
             <div className="modal-header">
-              <h3>📥 Puxar da planilha da Retífica — {ehCompras ? 'Compras' : 'Serviços'}</h3>
-              <button className="close" type="button" disabled={isImporting} onClick={() => setRetificaModal(false)}>×</button>
+              <h3>📥 Pendentes da Retífica — {ehCompras ? 'Compras' : 'Serviços'}</h3>
+              <button className="close" type="button" disabled={isImporting} onClick={fecharRetifica}>×</button>
             </div>
             <div className="modal-body" style={{ overflowY: 'auto' }}>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '12px' }}>
-                <button className="btn primary sm" disabled={retificaLoading || isImporting} onClick={puxarRetifica}>
-                  {retificaLoading ? 'Carregando...' : (retificaItems.length ? '↻ Puxar de novo' : 'Puxar dados da planilha')}
+                <button className={`btn sm ${ehPendentes ? 'primary' : 'outline'}`} disabled={isImporting} onClick={() => { setRetificaStatus('pendente'); setRetificaSel(new Set()); setRetificaPage(1); }}>Pendentes</button>
+                <button className={`btn sm ${!ehPendentes ? 'primary' : 'outline'}`} disabled={isImporting} onClick={() => { setRetificaStatus('rejeitado'); setRetificaSel(new Set()); setRetificaPage(1); }}>Rejeitados</button>
+                <button className="btn outline sm" disabled={retificaLoading || isImporting} onClick={() => puxarRetifica()}>
+                  {retificaLoading ? 'Puxando...' : '↻ Puxar planilha de novo'}
                 </button>
-                {!ehCompras && (
+                {!ehCompras && ehPendentes && (
                   <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
                     <input type="checkbox" checked={retificaMarcarValidada} onChange={e => setRetificaMarcarValidada(e.target.checked)} />
-                    Marcar vendas a prazo como validadas (gera recebíveis; parcelas vencidas entram como recebidas)
+                    Ao aprovar, marcar vendas a prazo como validadas (gera recebíveis; parcelas vencidas entram como recebidas)
                   </label>
                 )}
               </div>
@@ -4161,22 +4273,33 @@ const Pernambucana = ({ onBackToGateway }) => {
                 <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'rgba(31,182,255,0.08)', fontSize: '13px', marginBottom: '12px' }}>{retificaMsg}</div>
               )}
 
-              {retificaItems.length > 0 && (
+              {retificaFila.length === 0 ? (
+                <div style={{ padding: '24px', textAlign: 'center', color: 'var(--muted)', fontSize: '13px' }}>
+                  {ehPendentes ? 'Nenhum lançamento pendente.' : 'Nenhum lançamento rejeitado.'}
+                </div>
+              ) : (
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
                     <div style={{ display: 'flex', gap: '8px' }}>
-                      <button className="btn outline sm" onClick={() => setRetificaItems(prev => prev.map(it => ({ ...it, _incluir: true })))}>Marcar todos</button>
-                      <button className="btn outline sm" onClick={() => setRetificaItems(prev => prev.map(it => ({ ...it, _incluir: false })))}>Desmarcar todos</button>
+                      <button className="btn outline sm" onClick={() => setRetificaSel(new Set(retificaFila.map(p => p.id)))}>Selecionar todos ({retificaFila.length})</button>
+                      <button className="btn outline sm" onClick={() => setRetificaSel(new Set())}>Limpar seleção</button>
                     </div>
-                    <span style={{ fontSize: '13px', color: 'var(--muted)' }}>{incluidos} de {retificaItems.length} selecionados</span>
+                    <span style={{ fontSize: '13px', color: 'var(--muted)' }}>{nSel} de {retificaFila.length} selecionados · edições são salvas ao sair do campo</span>
                   </div>
 
                   <div className="table-wrap" style={{ overflowX: 'auto', maxHeight: '48vh' }}>
                     <table className="compact-table">
                       <thead>
                         <tr>
-                          <th></th>
+                          <th style={{ textAlign: 'center' }}>
+                            <input type="checkbox" checked={todosVisiveisSel} onChange={() => setRetificaSel(prev => {
+                              const next = new Set(prev);
+                              visiveis.forEach(p => { if (todosVisiveisSel) next.delete(p.id); else next.add(p.id); });
+                              return next;
+                            })} title="Selecionar esta página" />
+                          </th>
                           <th>Data</th>
+                          <th>Empresa</th>
                           {ehCompras ? <th>Fornecedor</th> : <th>Cliente</th>}
                           <th>Descrição</th>
                           {ehCompras ? <th>Nº OS</th> : <th>OS</th>}
@@ -4190,20 +4313,30 @@ const Pernambucana = ({ onBackToGateway }) => {
                         </tr>
                       </thead>
                       <tbody>
-                        {visiveis.map((it, vi) => {
-                          const gi = start + vi;
+                        {visiveis.map((p) => {
+                          const it = itemRetifica(p);
+                          const sel = retificaSel.has(p.id);
+                          const ro = !ehPendentes;
                           const numInput = (field, w = 90) => (
-                            <input type="number" step="0.01" value={it[field] ?? 0} onChange={e => setItem(gi, { [field]: parseFloat(e.target.value) || 0 })} className="ag-grid-input" style={{ width: w }} />
+                            <input type="number" step="0.01" disabled={ro} value={it[field] ?? 0} onChange={e => editarRetificaItem(p, { [field]: parseFloat(e.target.value) || 0 })} onBlur={() => salvarRetificaItem(p)} className="ag-grid-input" style={{ width: w }} />
                           );
                           const txtInput = (field, w = 130) => (
-                            <input type="text" value={it[field] ?? ''} onChange={e => setItem(gi, { [field]: e.target.value })} className="ag-grid-input" style={{ width: w }} />
+                            <input type="text" disabled={ro} value={it[field] ?? ''} onChange={e => editarRetificaItem(p, { [field]: e.target.value })} onBlur={() => salvarRetificaItem(p)} className="ag-grid-input" style={{ width: w }} />
                           );
                           return (
-                            <tr key={gi} style={it._incluir ? {} : { opacity: 0.4 }}>
+                            <tr key={p.id} style={sel ? { background: 'rgba(31,182,255,0.06)' } : {}} title={p.editadoPor ? `Editado por ${p.editadoPor}` : `Puxado em ${String(p.puxadoEm || '').slice(0, 10)}`}>
                               <td style={{ textAlign: 'center' }}>
-                                <input type="checkbox" checked={!!it._incluir} onChange={() => setItem(gi, { _incluir: !it._incluir })} />
+                                <input type="checkbox" checked={sel} onChange={() => toggleRetificaSel(p.id)} />
                               </td>
-                              <td><input type="date" value={it.data || ''} onChange={e => setItem(gi, { data: e.target.value })} className="ag-grid-input" style={{ width: 130 }} /></td>
+                              <td><input type="date" disabled={ro} value={it.data || ''} onChange={e => editarESalvarRetifica(p, { data: e.target.value })} className="ag-grid-input" style={{ width: 130 }} /></td>
+                              <td>
+                                <select disabled={ro} value={it.titularNota || ''} onChange={e => editarESalvarRetifica(p, { titularNota: e.target.value })} className="ag-grid-input" style={!it.titularNota && !ehCompras ? { borderColor: 'var(--danger, #e5484d)' } : {}}>
+                                  <option value="">-</option>
+                                  <option value="LF Carvalho">LF Carvalho</option>
+                                  <option value="Pernambucana">Pernambucana</option>
+                                  {it.titularNota && !['LF Carvalho', 'Pernambucana'].includes(it.titularNota) && <option value={it.titularNota}>{it.titularNota}</option>}
+                                </select>
+                              </td>
                               <td>{ehCompras ? txtInput('fornecedor', 150) : txtInput('cliente', 150)}</td>
                               <td>{txtInput('descricao', 200)}</td>
                               <td>{ehCompras ? txtInput('numOS', 80) : txtInput('os', 80)}</td>
@@ -4213,7 +4346,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                               <td>{ehCompras ? numInput('valorProduto') : numInput('desconto')}</td>
                               <td>{ehCompras ? txtInput('solicitante', 110) : txtInput('produtivo', 110)}</td>
                               <td>
-                                <select value={ehCompras ? (it.formaCompra || 'À vista') : (it.pagamento || 'À vista')} onChange={e => setItem(gi, ehCompras ? { formaCompra: e.target.value } : { pagamento: e.target.value })} className="ag-grid-input">
+                                <select disabled={ro} value={ehCompras ? (it.formaCompra || 'À vista') : (it.pagamento || 'À vista')} onChange={e => editarESalvarRetifica(p, ehCompras ? { formaCompra: e.target.value } : { pagamento: e.target.value })} className="ag-grid-input">
                                   <option value="À vista">À vista</option>
                                   <option value="À prazo">À prazo</option>
                                 </select>
@@ -4237,10 +4370,17 @@ const Pernambucana = ({ onBackToGateway }) => {
               )}
             </div>
             <div className="modal-footer">
-              <button className="btn ghost" type="button" disabled={isImporting} onClick={() => setRetificaModal(false)}>Cancelar</button>
-              <button className="btn primary" disabled={isImporting || incluidos === 0} onClick={confirmarRetificaImport}>
-                {isImporting ? <><span className="btn-spinner"></span> Carregando...</> : `Carregar ${incluidos} para o sistema`}
-              </button>
+              <button className="btn ghost" type="button" disabled={isImporting} onClick={fecharRetifica}>Fechar</button>
+              {ehPendentes ? (
+                <>
+                  <button className="btn warning" disabled={isImporting || nSel === 0} onClick={() => mudarStatusRetifica('rejeitar')}>Rejeitar {nSel}</button>
+                  <button className="btn primary" disabled={isImporting || nSel === 0} onClick={aprovarRetifica}>
+                    {isImporting ? <><span className="btn-spinner"></span> Gravando...</> : `Aprovar ${nSel} e gravar na base`}
+                  </button>
+                </>
+              ) : (
+                <button className="btn primary" disabled={isImporting || nSel === 0} onClick={() => mudarStatusRetifica('restaurar')}>Devolver {nSel} para pendentes</button>
+              )}
             </div>
           </div>
         </div>
