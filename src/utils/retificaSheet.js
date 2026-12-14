@@ -52,7 +52,7 @@ export const carregarAbaRetifica = (aba) =>
 
     const url =
       `https://docs.google.com/spreadsheets/d/${RETIFICA_SHEET_ID}/gviz/tq` +
-      `?sheet=${encodeURIComponent(sheetName)}&tqx=responseHandler:${cb}`;
+      `?sheet=${encodeURIComponent(sheetName)}&headers=1&tqx=responseHandler:${cb}`;
     script.src = url;
     document.body.appendChild(script);
 
@@ -94,39 +94,120 @@ const chaveServico = (o) =>
 const chaveCompra = (o) =>
   [paraDataISO(o.data), norm(o.fornecedor), norm(o.descricao), norm(o.numOS), Number(o.valorProduto || 0).toFixed(2)].join('|');
 
-// Aba Serviços — colunas por índice (o cabeçalho da planilha é irregular):
-// 0 Data | 1 Mês | 2 Lançamento | 3 Forma (à Prazo/à Vista) | 4 (aux) |
-// 5 Cliente | 6 Descrição | 7 Qtd | 8 OS | 9 Valor unit. | 10 Total |
-// 11 Produtivo | 12 (coluna quebrada, ignorada) | 13 Desconto | 14 Material | 15 Serviço/Tipo
-export const parseServicosRetifica = (rows) => {
+// ── Mapeamento de colunas pelo nome do cabeçalho ──
+// As colunas são achadas pelo nome (sem acento, maiúsculas/minúsculas tanto faz),
+// então dá para mover, inserir ou apagar colunas na planilha sem quebrar a
+// importação. A posição antiga só é usada quando o cabeçalho não é reconhecido
+// e aquela coluna não foi tomada por outro campo.
+const semAcento = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+const normCab = (v) => semAcento(v).toLowerCase().replace(/\s+/g, ' ').trim();
+
+const RE_OS = /^(n[°ºo.]*\s*(da\s*)?)?o\.?s\.?$/;
+const RE_EMPRESA = /empresa|titular|cnpj/;
+
+// campo: [padrões do cabeçalho, posição antiga]
+const CAMPOS_SERVICOS = {
+  data: [[/^data\b/], 0],
+  mes: [[/^mes$/], 1],
+  lancamento: [[/lancamento|^setor$/], 2],
+  forma: [[/forma|pagamento|prazo|vista/], 3],
+  cliente: [[/cliente/], 5],
+  descricao: [[/descri/], 6],
+  qtd: [[/^qtd|quant/], 7],
+  os: [[RE_OS], 8],
+  valorUnit: [[/^valor( unit\w*\.?)?$/, /unitario/], 9],
+  total: [[/^total$/], 10],
+  produtivo: [[/produtivo/], 11],
+  desconto: [[/desconto/], 13],
+  material: [[/material/], 14],
+  tipo: [[/^servico$/, /^tipo/], 15],
+  empresa: [[RE_EMPRESA], -1],
+};
+
+const CAMPOS_COMPRAS = {
+  data: [[/^data\b/], 0],
+  mes: [[/^mes$/], 1],
+  lancamento: [[/lancamento|^setor$/], 2],
+  forma: [[/forma|pagamento/], 3],
+  solicitante: [[/solicit/], 4],
+  descricao: [[/descri/], 5],
+  numOS: [[RE_OS], 6],
+  valorOS: [[/valor da o\.?s/], 7],
+  valorProduto: [[/valor do produto|^valor$/], 8],
+  fornecedor: [[/fornec/], 9],
+  numPedido: [[/pedido/], 10],
+  categoria: [[/categoria/], 11],
+  empresa: [[RE_EMPRESA], -1],
+};
+
+const mapearColunas = (cols, campos) => {
+  const labels = (cols || []).map(normCab);
+  const idx = {};
+  const usadas = new Set();
+  for (const [campo, [padroes]] of Object.entries(campos)) {
+    const i = labels.findIndex((l, k) => l && !usadas.has(k) && padroes.some((re) => re.test(l)));
+    if (i >= 0) { idx[campo] = i; usadas.add(i); }
+  }
+  for (const [campo, [, pos]] of Object.entries(campos)) {
+    if (idx[campo] != null) continue;
+    // Posição antiga só se a coluna existe, não foi tomada e não tem um
+    // cabeçalho que claramente é de outra coisa.
+    if (pos >= 0 && pos < Math.max(labels.length, 1) && !usadas.has(pos)) {
+      const l = labels[pos] || '';
+      const ehDeOutro = l && Object.entries(campos).some(([c, [ps]]) => c !== campo && ps.some((re) => re.test(l)));
+      if (!ehDeOutro) { idx[campo] = pos; usadas.add(pos); }
+    }
+  }
+  return idx;
+};
+
+const celula = (r, idx, campo) => (idx[campo] == null ? '' : r[idx[campo]]);
+
+// "LF", "CLF", "Carvalho", "LF Carvalho" -> 'LF Carvalho'; "Pernambucana" -> 'Pernambucana'
+export const normalizarTitular = (v) => {
+  const s = normCab(v);
+  if (!s) return '';
+  if (s.includes('pernamb')) return 'Pernambucana';
+  if (s.includes('carvalho') || /\bc?lf\b/.test(s)) return 'LF Carvalho';
+  return limpar(v);
+};
+
+// Aba Serviços. Recebe as linhas e os rótulos das colunas (de carregarAbaRetifica).
+export const parseServicosRetifica = (rows, cols) => {
+  const ix = mapearColunas(cols, CAMPOS_SERVICOS);
+  if (ix.data == null || ix.cliente == null) {
+    throw new Error('Não achei as colunas de Data e Cliente na aba Serviços. Confira os cabeçalhos da planilha.');
+  }
+  const c = (r, campo) => celula(r, ix, campo);
   const out = [];
   for (const r of rows) {
-    if (!/retif/i.test(r[2] || '')) continue;
-    const dataISO = paraDataISO(r[0]);
-    const cliente = limpar(r[5]);
+    if (ix.lancamento != null && !/retif/i.test(c(r, 'lancamento') || '')) continue;
+    const dataISO = paraDataISO(c(r, 'data'));
+    const cliente = limpar(c(r, 'cliente'));
     if (!dataISO || !cliente) continue;
 
-    const qtd = Math.max(1, Math.round(paraNumero(r[7])) || 1);
-    const valorUnit = paraNumero(r[9]);
-    const total = paraNumero(r[10]) || valorUnit * qtd;
-    const prazo = ehPrazo(r[3]);
+    const qtd = Math.max(1, Math.round(paraNumero(c(r, 'qtd'))) || 1);
+    const valorUnit = paraNumero(c(r, 'valorUnit'));
+    const total = paraNumero(c(r, 'total')) || valorUnit * qtd;
+    const prazo = ehPrazo(c(r, 'forma'));
 
     const item = {
       data: dataISO,
-      mes: limpar(r[1]),
+      mes: limpar(c(r, 'mes')),
       setor: 'Retifica',
       pagamento: prazo ? 'À prazo' : 'À vista',
       cliente,
-      descricao: limpar(r[6]),
+      descricao: limpar(c(r, 'descricao')),
       qtd,
-      os: limpar(r[8]),
+      os: limpar(c(r, 'os')),
       valorUnitario: valorUnit || (total / qtd) || 0,
       valorTotal: total,
-      produtivo: limpar(r[11]),
+      produtivo: limpar(c(r, 'produtivo')),
       valorProdutivo: 0,
-      desconto: paraNumero(r[13]),
-      material: paraNumero(r[14]),
-      tipoServico: limpar(r[15]) || 'Retifica',
+      desconto: paraNumero(c(r, 'desconto')),
+      material: paraNumero(c(r, 'material')),
+      tipoServico: limpar(c(r, 'tipo')) || 'Retifica',
+      titularNota: normalizarTitular(c(r, 'empresa')),
       numParcelas: prazo ? 1 : 0,
       vendaValidada: false,
       notaFiscal: '',
@@ -138,33 +219,36 @@ export const parseServicosRetifica = (rows) => {
   return out;
 };
 
-// Aba Compras — cabeçalho alinhado:
-// 0 Data | 1 Mês | 2 Lançamento | 3 Forma de Compra | 4 Solicitante |
-// 5 Descrição | 6 N° da OS | 7 Valor da OS | 8 Valor do Produto | 9 Fornecedor |
-// 10 N° do Pedido | 11 Categoria
-export const parseComprasRetifica = (rows) => {
+// Aba Compras. Recebe as linhas e os rótulos das colunas (de carregarAbaRetifica).
+export const parseComprasRetifica = (rows, cols) => {
+  const ix = mapearColunas(cols, CAMPOS_COMPRAS);
+  if (ix.data == null || ix.valorProduto == null) {
+    throw new Error('Não achei as colunas de Data e Valor do Produto na aba Compras. Confira os cabeçalhos da planilha.');
+  }
+  const c = (r, campo) => celula(r, ix, campo);
   const out = [];
   for (const r of rows) {
-    if (!/retif/i.test(r[2] || '')) continue;
-    const dataISO = paraDataISO(r[0]);
-    const valorProduto = paraNumero(r[8]);
-    if (!dataISO || (!valorProduto && !limpar(r[5]))) continue;
+    if (ix.lancamento != null && !/retif/i.test(c(r, 'lancamento') || '')) continue;
+    const dataISO = paraDataISO(c(r, 'data'));
+    const valorProduto = paraNumero(c(r, 'valorProduto'));
+    if (!dataISO || (!valorProduto && !limpar(c(r, 'descricao')))) continue;
 
-    const prazo = ehPrazo(r[3]);
+    const prazo = ehPrazo(c(r, 'forma'));
     const item = {
       data: dataISO,
-      mes: limpar(r[1]),
+      mes: limpar(c(r, 'mes')),
       setor: 'Retifica',
       setores: ['Retifica'],
       formaCompra: prazo ? 'À prazo' : 'À vista',
-      solicitante: limpar(r[4]),
-      descricao: limpar(r[5]) || 'Compra Importada',
-      numOS: limpar(r[6]),
-      valorOS: paraNumero(r[7]),
+      solicitante: limpar(c(r, 'solicitante')),
+      descricao: limpar(c(r, 'descricao')) || 'Compra Importada',
+      numOS: limpar(c(r, 'numOS')),
+      valorOS: paraNumero(c(r, 'valorOS')),
       valorProduto,
-      fornecedor: limpar(r[9]),
-      numPedido: limpar(r[10]),
-      categoria: limpar(r[11]) || 'Almoxarifado',
+      fornecedor: limpar(c(r, 'fornecedor')),
+      numPedido: limpar(c(r, 'numPedido')),
+      categoria: limpar(c(r, 'categoria')) || 'Almoxarifado',
+      titularNota: normalizarTitular(c(r, 'empresa')),
       numParcelas: prazo ? 1 : 0,
     };
     item.sheetKey = chaveCompra(item);
