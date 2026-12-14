@@ -163,6 +163,17 @@ function parseCompraSectors(setorStr) {
   return secs.length > 0 ? secs : ['Mecanica', 'Peças', 'Retifica', 'Torneadora', 'Caldeiraria'];
 }
 
+// Texto usado pela busca: só os campos que aparecem para o usuário. Campos
+// técnicos (ids, chaves da planilha, datas de criação/edição, e-mail de quem
+// criou) ficam de fora, senão a busca por um número de OS/NF casa com pedaços
+// de ids aleatórios e traz linhas que não têm nada a ver.
+const CAMPOS_FORA_DA_BUSCA = new Set(['id', 'sheetKey', 'sheetOcorrencia', 'criadoEm', 'atualizadoEm', 'criadoPor', 'mesNum']);
+const textoBusca = (item) => Object.entries(item)
+  .filter(([k, v]) => !CAMPOS_FORA_DA_BUSCA.has(k) && !/Id$/.test(k) && v != null && typeof v !== 'object')
+  .map(([, v]) => String(v))
+  .join(' ')
+  .toLowerCase();
+
 const Pernambucana = ({ onBackToGateway }) => {
   const { currentUser } = useAuth();
   const {
@@ -642,7 +653,7 @@ const Pernambucana = ({ onBackToGateway }) => {
       const matchYear = yearFilter === 'all' || String(yNum) === yearFilter;
       const matchDay = dayFilter === 'all' || String(dNum) === dayFilter;
       const q = searchQuery.toLowerCase().trim();
-      const matchSearch = !q || Object.values(item).join(' ').toLowerCase().includes(q);
+      const matchSearch = !q || textoBusca(item).includes(q);
       const extra = extraFilter ? extraFilter(item) : true;
       return matchMonth && matchYear && matchDay && matchSearch && extra;
     }).sort((a, b) => {
