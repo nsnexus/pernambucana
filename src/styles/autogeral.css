@@ -539,3 +539,17 @@ body.theme-white tr.grid-changed-row {
   height: 24px !important;
 }
 
+
+/* Páginas com tabelas largas (Pernambucana): usa quase toda a largura da tela
+   para caber todas as colunas sem precisar rolar para o lado. */
+.main.main-wide {
+  max-width: min(1920px, 100vw) !important;
+  padding-left: 12px !important;
+  padding-right: 12px !important;
+}
+.main.main-wide .details.glass {
+  padding: 12px !important;
+}
+.main.main-wide .compact-table td.cell-truncate {
+  max-width: 200px !important;
+}

@@ -2464,7 +2464,7 @@ const Pernambucana = ({ onBackToGateway }) => {
         onBackToGateway={onBackToGateway}
       />
 
-      <main className="main">
+      <main className="main main-wide">
         {/* Toast Notification */}
         {toastMessage && <div className="toast">{toastMessage}</div>}
 
@@ -2694,7 +2694,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                             }}
                           />
                         </th>
-                        <th>Data</th><th>Setor</th><th>Titular</th><th>Cliente</th><th>Descrição</th>
+                        <th>Data</th><th>Setor</th><th>Empresa</th><th>Cliente</th><th>Descrição</th>
                         <th>Tipo de Serviço</th><th>Qtd</th><th>OS</th><th>Valor Unit.</th>
                         <th>Valor Total</th><th>Desconto</th><th>Pagamento</th><th>Parcelas</th><th>Produtivo</th>
                         <th>Material</th><th>NF</th><th>Data NF</th><th>Validada</th><th>Ações</th>
@@ -2739,7 +2739,27 @@ const Pernambucana = ({ onBackToGateway }) => {
                                   <option value="Pernambucana">Pernambucana</option>
                                 </select>
                               ) : (
-                                <span style={{ fontWeight: item.titularNota ? '600' : 'normal' }}>{item.titularNota || '-'}</span>
+                                // Troca rápida da empresa sem entrar na Edição Rápida: grava na hora
+                                <select
+                                  value={item.titularNota || ''}
+                                  onChange={async e => {
+                                    const titularNota = e.target.value;
+                                    try {
+                                      await updateServico(item.id, { titularNota });
+                                      triggerToast(`Empresa definida como ${titularNota || '-'}.`);
+                                    } catch (err) {
+                                      alert('Erro ao salvar empresa: ' + err.message);
+                                    }
+                                  }}
+                                  className="ag-grid-input"
+                                  style={{ fontWeight: item.titularNota ? '600' : 'normal' }}
+                                  title="Empresa / Titular — muda e salva na hora"
+                                >
+                                  <option value="">-</option>
+                                  <option value="LF Carvalho">LF Carvalho</option>
+                                  <option value="Pernambucana">Pernambucana</option>
+                                  {item.titularNota && !['LF Carvalho', 'Pernambucana'].includes(item.titularNota) && <option value={item.titularNota}>{item.titularNota}</option>}
+                                </select>
                               )}
                             </td>
                             <td className={gridEditMode ? '' : 'cell-truncate'} title={!gridEditMode ? (item.cliente || '') : undefined}>
