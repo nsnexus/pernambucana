@@ -703,11 +703,13 @@ export const DataProvider = ({ children }) => {
     const algumRecebidoManual = existentes.some(r => r.status === 'Recebido' && r.dataRecebimento && r.dataRecebimento !== r.dataVencimento);
     const primeiro = [...existentes].sort((a, b) => a.parcela - b.parcela)[0];
     const vencEsperado = addDays(baseDate, 30);
-    const precisaRegerar = primeiro.dataVencimento !== vencEsperado || existentes.length !== parcelas;
+    const valorAtual = Math.round((parseFloat(s.valorTotal) || parseFloat(s.valorOS) || 0) * 100) / 100;
+    const valorMudou = primeiro.valorTotalOS != null && Math.abs((parseFloat(primeiro.valorTotalOS) || 0) - valorAtual) >= 0.01;
+    const precisaRegerar = primeiro.dataVencimento !== vencEsperado || existentes.length !== parcelas || valorMudou;
 
     if (precisaRegerar) {
       if (algumRecebidoManual) {
-        return { aviso: 'A data/parcelas mudaram, mas já há parcelas recebidas — os recebíveis não foram regerados. Ajuste manualmente na aba Recebíveis.' };
+        return { aviso: 'A data/parcelas/valor mudaram, mas já há parcelas recebidas — os recebíveis não foram regerados. Ajuste manualmente na aba Recebíveis.' };
       }
       for (const r of existentes) await deleteDoc(doc(db, 'p_recebiveis', r.id));
       await gerarRecebiveisServico(servicoId, s, parcelas, baseDate, finalSetor);
