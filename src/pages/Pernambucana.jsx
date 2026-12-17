@@ -75,6 +75,14 @@ const CATEGORIAS_BOLETO = [
 const CATEGORIA_BOLETO_HINTS = Object.fromEntries(CATEGORIAS_BOLETO.map(c => [c.v, c.hint]));
 
 // Date format parser (YYYY-MM-DD, DD/MM/YYYY, DD.MM.YYYY, etc.)
+// Valor total líquido do serviço: quantidade × valor unitário − desconto (nunca negativo).
+function calcTotalLiquido(qtd, valorUnitario, desconto) {
+  const q = parseInt(qtd) || 1;
+  const u = parseFloat(valorUnitario) || 0;
+  const d = parseFloat(desconto) || 0;
+  return Math.max(0, Math.round((q * u - d) * 100) / 100);
+}
+
 function parseYearMonth(dateStr) {
   if (!dateStr) return { year: '', month: 0, day: 0 };
   const s = String(dateStr).trim();
@@ -1110,6 +1118,7 @@ const Pernambucana = ({ onBackToGateway }) => {
         
         if ('valorTotal' in changes) changes.valorTotal = parseFloat(changes.valorTotal) || 0;
         if ('valorUnitario' in changes) changes.valorUnitario = parseFloat(changes.valorUnitario) || 0;
+        if ('desconto' in changes) changes.desconto = parseFloat(changes.desconto) || 0;
         if ('valorOS' in changes) changes.valorOS = parseFloat(changes.valorOS) || 0;
         if ('valorProduto' in changes) changes.valorProduto = parseFloat(changes.valorProduto) || 0;
         if ('valorBoleto' in changes) changes.valorBoleto = parseFloat(changes.valorBoleto) || 0;
@@ -2800,7 +2809,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                                   const newQtd = parseInt(e.target.value) || 1;
                                   const uVal = parseFloat(rowData.valorUnitario) || 0;
                                   handleGridCellChange(item.id, 'qtd', newQtd);
-                                  handleGridCellChange(item.id, 'valorTotal', newQtd * uVal);
+                                  handleGridCellChange(item.id, 'valorTotal', calcTotalLiquido(newQtd, uVal, rowData.desconto));
                                 }} className="ag-grid-input" style={{ width: '60px' }} />
                               ) : (
                                 item.qtd || 1
@@ -2819,7 +2828,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                                   const newUnit = parseFloat(e.target.value) || 0;
                                   const qVal = parseInt(rowData.qtd) || 1;
                                   handleGridCellChange(item.id, 'valorUnitario', newUnit);
-                                  handleGridCellChange(item.id, 'valorTotal', qVal * newUnit);
+                                  handleGridCellChange(item.id, 'valorTotal', calcTotalLiquido(qVal, newUnit, rowData.desconto));
                                 }} className="ag-grid-input" />
                               ) : (
                                 fmtMoney.format(item.valorUnitario || 0)
@@ -2834,7 +2843,11 @@ const Pernambucana = ({ onBackToGateway }) => {
                             </td>
                             <td>
                               {gridEditMode ? (
-                                <input type="number" step="0.01" value={rowData.desconto || 0} onChange={e => handleGridCellChange(item.id, 'desconto', e.target.value)} className="ag-grid-input" />
+                                <input type="number" step="0.01" min="0" value={rowData.desconto || 0} onChange={e => {
+                                  const newDesc = parseFloat(e.target.value) || 0;
+                                  handleGridCellChange(item.id, 'desconto', newDesc);
+                                  handleGridCellChange(item.id, 'valorTotal', calcTotalLiquido(rowData.qtd, rowData.valorUnitario, newDesc));
+                                }} className="ag-grid-input" />
                               ) : (
                                 fmtMoney.format(item.desconto || 0)
                               )}
@@ -3723,7 +3736,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                   <input type="number" value={servicoForm.qtd || 1} onFocus={e => e.target.select()} onChange={e => {
                     const newQtd = parseInt(e.target.value) || 1;
                     const unit = parseFloat(servicoForm.valorUnitario) || 0;
-                    setServicoForm(prev => ({ ...prev, qtd: newQtd, valorTotal: newQtd * unit }));
+                    setServicoForm(prev => ({ ...prev, qtd: newQtd, valorTotal: calcTotalLiquido(newQtd, unit, prev.desconto) }));
                   }} />
                 </div>
                 <div className="form-group">
@@ -3731,22 +3744,25 @@ const Pernambucana = ({ onBackToGateway }) => {
                   <input type="number" step="0.01" value={servicoForm.valorUnitario === 0 ? '' : servicoForm.valorUnitario} onFocus={e => e.target.select()} onChange={e => {
                     const newUnit = parseFloat(e.target.value) || 0;
                     const qVal = parseInt(servicoForm.qtd) || 1;
-                    setServicoForm(prev => ({ ...prev, valorUnitario: newUnit, valorTotal: qVal * newUnit }));
+                    setServicoForm(prev => ({ ...prev, valorUnitario: newUnit, valorTotal: calcTotalLiquido(qVal, newUnit, prev.desconto) }));
                   }} />
                 </div>
                 <div className="form-group">
                   <label>
                     Valor Total (Faturamento)
-                    <InfoHint text="Valor total da venda. É a base do rateio das parcelas a receber quando a venda for a prazo (valor total ÷ nº de parcelas)." />
+                    <InfoHint text="Valor total da venda, já com o desconto abatido (quantidade × valor unitário − desconto). É a base do rateio das parcelas a receber quando a venda for a prazo (valor total ÷ nº de parcelas)." />
                   </label>
                   <input type="number" step="0.01" required value={servicoForm.valorTotal === 0 ? '' : servicoForm.valorTotal} onFocus={e => e.target.select()} onChange={e => setServicoForm(prev => ({ ...prev, valorTotal: parseFloat(e.target.value) || 0 }))} />
                 </div>
                 <div className="form-group">
                   <label>
                     Desconto
-                    <InfoHint text="Desconto concedido nesta venda, em reais. Registrado junto ao serviço." />
+                    <InfoHint text="Desconto concedido nesta venda, em reais. É subtraído automaticamente do Valor Total (Faturamento)." />
                   </label>
-                  <input type="number" step="0.01" value={servicoForm.desconto === 0 ? '' : servicoForm.desconto} onFocus={e => e.target.select()} onChange={e => setServicoForm(prev => ({ ...prev, desconto: parseFloat(e.target.value) || 0 }))} />
+                  <input type="number" step="0.01" min="0" value={servicoForm.desconto === 0 ? '' : servicoForm.desconto} onFocus={e => e.target.select()} onChange={e => {
+                    const newDesc = parseFloat(e.target.value) || 0;
+                    setServicoForm(prev => ({ ...prev, desconto: newDesc, valorTotal: calcTotalLiquido(prev.qtd, prev.valorUnitario, newDesc) }));
+                  }} />
                 </div>
                 <div className="form-group">
                   <label>Mecânico/Produtivo</label>
