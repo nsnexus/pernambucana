@@ -139,6 +139,7 @@ const CAMPOS_COMPRAS = {
   fornecedor: [[/fornec/], 9],
   numPedido: [[/pedido/], 10],
   categoria: [[/categoria/], 11],
+  desconto: [[/desconto/], -1],
   empresa: [[RE_EMPRESA], -1],
 };
 
@@ -236,8 +237,11 @@ export const parseComprasRetifica = (rows, cols) => {
   for (const r of rows) {
     if (ix.lancamento != null && !/retif/i.test(c(r, 'lancamento') || '')) continue;
     const dataISO = paraDataISO(c(r, 'data'));
-    const valorProduto = paraNumero(c(r, 'valorProduto'));
-    if (!dataISO || (!valorProduto && !limpar(c(r, 'descricao')))) continue;
+    const valorBruto = paraNumero(c(r, 'valorProduto'));
+    if (!dataISO || (!valorBruto && !limpar(c(r, 'descricao')))) continue;
+    // Desconto da compra é abatido do valor do produto (como nos Serviços)
+    const descontoCompra = Math.min(Math.max(paraNumero(c(r, 'desconto')), 0), valorBruto);
+    const valorProduto = +(valorBruto - descontoCompra).toFixed(2);
 
     const prazo = ehPrazo(c(r, 'forma'));
     const item = {
@@ -251,6 +255,8 @@ export const parseComprasRetifica = (rows, cols) => {
       numOS: limpar(c(r, 'numOS')),
       valorOS: paraNumero(c(r, 'valorOS')),
       valorProduto,
+      valorBruto,
+      descontoCompra,
       fornecedor: limpar(c(r, 'fornecedor')),
       numPedido: limpar(c(r, 'numPedido')),
       categoria: limpar(c(r, 'categoria')) || 'Almoxarifado',

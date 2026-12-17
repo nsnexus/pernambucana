@@ -1917,7 +1917,17 @@ const Pernambucana = ({ onBackToGateway }) => {
   const itemRetifica = (p) => retificaDrafts[p.id] || p.item;
 
   const editarRetificaItem = (p, patch) => {
-    setRetificaDrafts(prev => ({ ...prev, [p.id]: { ...(prev[p.id] || p.item), ...patch } }));
+    setRetificaDrafts(prev => {
+      const atual = prev[p.id] || p.item;
+      const novo = { ...atual, ...patch };
+      // Compras: mudar o desconto recalcula o valor líquido do produto
+      if ('descontoCompra' in patch) {
+        const bruto = parseFloat(atual.valorBruto ?? ((parseFloat(atual.valorProduto) || 0) + (parseFloat(atual.descontoCompra) || 0))) || 0;
+        novo.valorBruto = bruto;
+        novo.valorProduto = +(bruto - (parseFloat(patch.descontoCompra) || 0)).toFixed(2);
+      }
+      return { ...prev, [p.id]: novo };
+    });
   };
 
   // Grava a edição na fila (ao sair do campo)
@@ -4406,7 +4416,8 @@ const Pernambucana = ({ onBackToGateway }) => {
                           {!ehCompras && <th>Qtd</th>}
                           {!ehCompras && <th>Vlr Unit.</th>}
                           {ehCompras ? <th>Valor OS</th> : <th>Vlr Total</th>}
-                          {ehCompras ? <th>Vlr Produto</th> : <th>Desconto</th>}
+                          {ehCompras ? <th>Vlr Produto (líq.)</th> : <th>Desconto</th>}
+                          {ehCompras && <th>Desconto</th>}
                           {ehCompras ? <th>Solicitante</th> : <th>Produtivo</th>}
                           <th>Pagamento</th>
                           {ehCompras ? <th>Categoria</th> : <th>Tipo</th>}
@@ -4444,6 +4455,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                               {!ehCompras && <td>{numInput('valorUnitario')}</td>}
                               <td>{ehCompras ? numInput('valorOS') : numInput('valorTotal')}</td>
                               <td>{ehCompras ? numInput('valorProduto') : numInput('desconto')}</td>
+                              {ehCompras && <td>{numInput('descontoCompra')}</td>}
                               <td>{ehCompras ? txtInput('solicitante', 110) : txtInput('produtivo', 110)}</td>
                               <td>
                                 <select disabled={ro} value={ehCompras ? (it.formaCompra || 'À vista') : (it.pagamento || 'À vista')} onChange={e => editarESalvarRetifica(p, ehCompras ? { formaCompra: e.target.value } : { pagamento: e.target.value })} className="ag-grid-input">
