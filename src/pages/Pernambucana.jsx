@@ -678,6 +678,7 @@ const Pernambucana = ({ onBackToGateway }) => {
 
   const matchesTitularFilter = (titularVal) => {
     if (titularFilter === 'all') return true;
+    if (titularFilter === '__sem__') return !titularVal;
     if (titularFilter === 'LF Carvalho') return titularVal === 'LF Carvalho' || titularVal === 'LF';
     return titularVal === titularFilter;
   };
@@ -1300,6 +1301,32 @@ const Pernambucana = ({ onBackToGateway }) => {
       alert('Erro ao atualizar recebíveis: ' + err.message);
     } finally {
       isSubmittingRef.current = false;
+    }
+  };
+
+  // Define a Empresa / Titular de vários serviços de uma vez. Usa updateServico
+  // para que os recebíveis de cada serviço recebam a mesma empresa.
+  const handleDefinirTitularServicosSelected = async (titularNota) => {
+    if (selectedServicos.length === 0 || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    const ids = [...selectedServicos];
+    const total = ids.length;
+    const titulo = 'Atualizando Empresa';
+    setProgressModal({ open: true, title: titulo, current: 0, total, message: `Definindo ${total} serviço(s) como "${titularNota}"...`, subMessage: 'Não feche a página.' });
+    let count = 0;
+    try {
+      for (let i = 0; i < ids.length; i++) {
+        setProgressModal({ open: true, title: titulo, current: i + 1, total, message: `Gravando (${i + 1}/${total})...`, subMessage: 'Não feche a página.' });
+        await updateServico(ids[i], { titularNota });
+        count++;
+      }
+      triggerToast(`${count} serviço(s) definido(s) como ${titularNota}.`);
+      setSelectedServicos([]);
+    } catch (err) {
+      alert(`Erro ao definir empresa (${count} gravado(s) antes do erro): ` + err.message);
+    } finally {
+      isSubmittingRef.current = false;
+      setProgressModal(prev => ({ ...prev, open: false }));
     }
   };
 
@@ -2388,11 +2415,12 @@ const Pernambucana = ({ onBackToGateway }) => {
 
       {['boletos', 'servicos', 'recebiveis'].includes(activeTab) && (
         <label>
-          Titular
+          Empresa
           <select value={titularFilter} onChange={(e) => setTitularFilter(e.target.value)}>
             <option value="all">Todos</option>
             <option value="LF Carvalho">LF Carvalho</option>
             <option value="Pernambucana">Pernambucana</option>
+            <option value="__sem__">Sem empresa</option>
             {activeTab === 'boletos' && <option value="Prolabore">Pró-labore</option>}
           </select>
         </label>
@@ -2436,9 +2464,25 @@ const Pernambucana = ({ onBackToGateway }) => {
           </button>
         )}
         {activeTab === 'servicos' && selectedServicos.length > 0 && (
-          <button className="btn danger sm" onClick={handleDeleteSelectedServicos}>
-            <IconTrash /> Excluir ({selectedServicos.length})
-          </button>
+          <>
+            <button
+              className="btn outline sm"
+              onClick={() => handleDefinirTitularServicosSelected('Pernambucana')}
+              title="Definir a empresa dos serviços selecionados como Pernambucana"
+            >
+              Pernambucana ({selectedServicos.length})
+            </button>
+            <button
+              className="btn outline sm"
+              onClick={() => handleDefinirTitularServicosSelected('LF Carvalho')}
+              title="Definir a empresa dos serviços selecionados como LF Carvalho"
+            >
+              LF Carvalho ({selectedServicos.length})
+            </button>
+            <button className="btn danger sm" onClick={handleDeleteSelectedServicos}>
+              <IconTrash /> Excluir ({selectedServicos.length})
+            </button>
+          </>
         )}
         {activeTab === 'compras' && selectedCompras.length > 0 && (
           <button className="btn danger sm" onClick={handleDeleteSelectedCompras}>
@@ -2719,7 +2763,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                     {monthFilter !== 'all' ? ` | Mês: ${MONTHS[parseInt(monthFilter) - 1]}` : ''}
                     {dayFilter !== 'all' ? ` | Dia: ${dayFilter}` : ''}
                     {deptFilter !== 'all' ? ` | Setor: ${DEPT_LABELS[deptFilter] || deptFilter}` : ''}
-                    {titularFilter !== 'all' ? ` | Titular: ${titularFilter}` : ''}
+                    {titularFilter !== 'all' ? ` | Empresa: ${titularFilter === '__sem__' ? 'Sem empresa' : titularFilter}` : ''}
                     {searchQuery ? ` | Busca: "${searchQuery}"` : ''}
                   </p>
                   <p>
@@ -3495,7 +3539,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                     {monthFilter !== 'all' ? ` | Mês: ${MONTHS[parseInt(monthFilter) - 1]}` : ''}
                     {dayFilter !== 'all' ? ` | Dia: ${dayFilter}` : ''}
                     {deptFilter !== 'all' ? ` | Setor: ${DEPT_LABELS[deptFilter] || deptFilter}` : ''}
-                    {titularFilter !== 'all' ? ` | Titular: ${titularFilter}` : ''}
+                    {titularFilter !== 'all' ? ` | Empresa: ${titularFilter === '__sem__' ? 'Sem empresa' : titularFilter}` : ''}
                     {searchQuery ? ` | Busca: "${searchQuery}"` : ''}
                   </p>
                   <p>
