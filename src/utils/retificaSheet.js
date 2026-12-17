@@ -1,3 +1,5 @@
+import { situacaoDesconto } from './desconto';
+
 // Importação da planilha "Financeiro Retifica 2026" (Google Sheets, base de um
 // formulário). Só serve para o setor Retífica — todos os registros importados
 // entram com setor 'Retifica'.
@@ -214,6 +216,10 @@ export const parseServicosRetifica = (rows, cols) => {
       dataNotaFiscal: '',
     };
     item.sheetKey = chaveServico(item);
+    // A chave acima usa o total da planilha (para não mudar o que já foi
+    // importado); o valor gravado no sistema é o líquido, com o desconto abatido.
+    const sit = situacaoDesconto(item);
+    if (sit.status === 'aplicar') item.valorTotal = sit.para;
     out.push(item);
   }
   return out;

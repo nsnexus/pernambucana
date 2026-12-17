@@ -4,6 +4,7 @@ import { useData } from '../context/DataContext';
 import TopNav from '../components/TopNav';
 import ProgressModal from '../components/ProgressModal';
 import InfoHint from '../components/InfoHint';
+import { calcTotalLiquido, situacaoDesconto } from '../utils/desconto';
 import { carregarAbaRetifica, parseServicosRetifica, parseComprasRetifica } from '../utils/retificaSheet';
 import {
   sincronizarPendentes, ouvirPendentes, contarPendentes, salvarItemPendente,
@@ -353,6 +354,8 @@ const Pernambucana = ({ onBackToGateway }) => {
 
   // Duplicate check modal state
   const [duplicateModal, setDuplicateModal] = useState(false);
+  const [descontoModal, setDescontoModal] = useState(false);
+  const [aplicandoDescontos, setAplicandoDescontos] = useState(false);
   const [duplicateTab, setDuplicateTab] = useState('servicos');
   const [selectedDuplicates, setSelectedDuplicates] = useState([]);
 
@@ -1082,6 +1085,53 @@ const Pernambucana = ({ onBackToGateway }) => {
     }));
   };
 
+  // Serviços antigos com desconto cujo total ainda está bruto (qtd × unitário).
+  const descontosPendentes = useMemo(() => {
+    const aplicar = [];
+    let manuais = 0;
+    for (const s of rawServicos) {
+      const sit = situacaoDesconto(s);
+      if (sit.status === 'aplicar') aplicar.push({ s, de: sit.de, para: sit.para });
+      else if (sit.status === 'manual') manuais++;
+    }
+    aplicar.sort((a, b) => String(b.s.data || '').localeCompare(String(a.s.data || '')));
+    return { aplicar, manuais };
+  }, [rawServicos]);
+
+  const aplicarDescontosAntigos = async () => {
+    const lista = descontosPendentes.aplicar;
+    if (lista.length === 0 || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setAplicandoDescontos(true);
+    const avisos = [];
+    let feitos = 0;
+    try {
+      for (let i = 0; i < lista.length; i++) {
+        const { s, para } = lista[i];
+        setProgressModal({
+          open: true,
+          title: 'Abatendo descontos',
+          current: i + 1,
+          total: lista.length,
+          message: `Atualizando serviço ${i + 1} de ${lista.length}...`,
+          subMessage: 'Por favor, aguarde a gravação no banco.'
+        });
+        const res = await updateServico(s.id, { valorTotal: para });
+        feitos++;
+        if (res?.aviso) avisos.push(`OS ${s.os || '-'} (${s.cliente || 'sem cliente'}): ${res.aviso}`);
+      }
+      setDescontoModal(false);
+      triggerToast(`${feitos} serviço(s) recalculados com o desconto.`);
+      if (avisos.length) alert(avisos.join('\n'));
+    } catch (err) {
+      alert(`Parou no item ${feitos + 1}: ${err.message}. ${feitos} já foram atualizados; abra de novo para continuar.`);
+    } finally {
+      setAplicandoDescontos(false);
+      isSubmittingRef.current = false;
+      setProgressModal(prev => ({ ...prev, open: false }));
+    }
+  };
+
   const saveGridChanges = async () => {
     const list = Object.entries(gridChanges);
     if (list.length === 0 || isSubmittingRef.current) return;
@@ -1110,6 +1160,7 @@ const Pernambucana = ({ onBackToGateway }) => {
         
         if ('valorTotal' in changes) changes.valorTotal = parseFloat(changes.valorTotal) || 0;
         if ('valorUnitario' in changes) changes.valorUnitario = parseFloat(changes.valorUnitario) || 0;
+        if ('desconto' in changes) changes.desconto = parseFloat(changes.desconto) || 0;
         if ('valorOS' in changes) changes.valorOS = parseFloat(changes.valorOS) || 0;
         if ('valorProduto' in changes) changes.valorProduto = parseFloat(changes.valorProduto) || 0;
         if ('valorBoleto' in changes) changes.valorBoleto = parseFloat(changes.valorBoleto) || 0;
@@ -2446,6 +2497,11 @@ const Pernambucana = ({ onBackToGateway }) => {
             <IconSearch /> Checar Duplicados
           </button>
         )}
+        {activeTab === 'servicos' && currentUser?.isAdmin && descontosPendentes.aplicar.length > 0 && (
+          <button className="btn warning sm" onClick={() => setDescontoModal(true)} title="Serviços antigos com desconto que ainda não foi abatido do valor total">
+            Abater descontos ({descontosPendentes.aplicar.length})
+          </button>
+        )}
         {activeTab === 'servicos' && <button className="btn primary sm" onClick={openAddServico}><IconPlus /> Novo</button>}
         {activeTab === 'compras' && <button className="btn primary sm" onClick={openAddCompra}><IconPlus /> Novo</button>}
         {activeTab === 'boletos' && <button className="btn primary sm" onClick={openAddBoleto}><IconPlus /> Novo</button>}
@@ -2800,7 +2856,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                                   const newQtd = parseInt(e.target.value) || 1;
                                   const uVal = parseFloat(rowData.valorUnitario) || 0;
                                   handleGridCellChange(item.id, 'qtd', newQtd);
-                                  handleGridCellChange(item.id, 'valorTotal', newQtd * uVal);
+                                  handleGridCellChange(item.id, 'valorTotal', calcTotalLiquido(newQtd, uVal, rowData.desconto));
                                 }} className="ag-grid-input" style={{ width: '60px' }} />
                               ) : (
                                 item.qtd || 1
@@ -2819,7 +2875,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                                   const newUnit = parseFloat(e.target.value) || 0;
                                   const qVal = parseInt(rowData.qtd) || 1;
                                   handleGridCellChange(item.id, 'valorUnitario', newUnit);
-                                  handleGridCellChange(item.id, 'valorTotal', qVal * newUnit);
+                                  handleGridCellChange(item.id, 'valorTotal', calcTotalLiquido(qVal, newUnit, rowData.desconto));
                                 }} className="ag-grid-input" />
                               ) : (
                                 fmtMoney.format(item.valorUnitario || 0)
@@ -2834,7 +2890,11 @@ const Pernambucana = ({ onBackToGateway }) => {
                             </td>
                             <td>
                               {gridEditMode ? (
-                                <input type="number" step="0.01" value={rowData.desconto || 0} onChange={e => handleGridCellChange(item.id, 'desconto', e.target.value)} className="ag-grid-input" />
+                                <input type="number" step="0.01" min="0" value={rowData.desconto || 0} onChange={e => {
+                                  const newDesc = parseFloat(e.target.value) || 0;
+                                  handleGridCellChange(item.id, 'desconto', newDesc);
+                                  handleGridCellChange(item.id, 'valorTotal', calcTotalLiquido(rowData.qtd, rowData.valorUnitario, newDesc));
+                                }} className="ag-grid-input" />
                               ) : (
                                 fmtMoney.format(item.desconto || 0)
                               )}
@@ -3723,7 +3783,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                   <input type="number" value={servicoForm.qtd || 1} onFocus={e => e.target.select()} onChange={e => {
                     const newQtd = parseInt(e.target.value) || 1;
                     const unit = parseFloat(servicoForm.valorUnitario) || 0;
-                    setServicoForm(prev => ({ ...prev, qtd: newQtd, valorTotal: newQtd * unit }));
+                    setServicoForm(prev => ({ ...prev, qtd: newQtd, valorTotal: calcTotalLiquido(newQtd, unit, prev.desconto) }));
                   }} />
                 </div>
                 <div className="form-group">
@@ -3731,22 +3791,25 @@ const Pernambucana = ({ onBackToGateway }) => {
                   <input type="number" step="0.01" value={servicoForm.valorUnitario === 0 ? '' : servicoForm.valorUnitario} onFocus={e => e.target.select()} onChange={e => {
                     const newUnit = parseFloat(e.target.value) || 0;
                     const qVal = parseInt(servicoForm.qtd) || 1;
-                    setServicoForm(prev => ({ ...prev, valorUnitario: newUnit, valorTotal: qVal * newUnit }));
+                    setServicoForm(prev => ({ ...prev, valorUnitario: newUnit, valorTotal: calcTotalLiquido(qVal, newUnit, prev.desconto) }));
                   }} />
                 </div>
                 <div className="form-group">
                   <label>
                     Valor Total (Faturamento)
-                    <InfoHint text="Valor total da venda. É a base do rateio das parcelas a receber quando a venda for a prazo (valor total ÷ nº de parcelas)." />
+                    <InfoHint text="Valor total da venda, já com o desconto abatido (quantidade × valor unitário − desconto). É a base do rateio das parcelas a receber quando a venda for a prazo (valor total ÷ nº de parcelas)." />
                   </label>
                   <input type="number" step="0.01" required value={servicoForm.valorTotal === 0 ? '' : servicoForm.valorTotal} onFocus={e => e.target.select()} onChange={e => setServicoForm(prev => ({ ...prev, valorTotal: parseFloat(e.target.value) || 0 }))} />
                 </div>
                 <div className="form-group">
                   <label>
                     Desconto
-                    <InfoHint text="Desconto concedido nesta venda, em reais. Registrado junto ao serviço." />
+                    <InfoHint text="Desconto concedido nesta venda, em reais. É subtraído automaticamente do Valor Total (Faturamento)." />
                   </label>
-                  <input type="number" step="0.01" value={servicoForm.desconto === 0 ? '' : servicoForm.desconto} onFocus={e => e.target.select()} onChange={e => setServicoForm(prev => ({ ...prev, desconto: parseFloat(e.target.value) || 0 }))} />
+                  <input type="number" step="0.01" min="0" value={servicoForm.desconto === 0 ? '' : servicoForm.desconto} onFocus={e => e.target.select()} onChange={e => {
+                    const newDesc = parseFloat(e.target.value) || 0;
+                    setServicoForm(prev => ({ ...prev, desconto: newDesc, valorTotal: calcTotalLiquido(prev.qtd, prev.valorUnitario, newDesc) }));
+                  }} />
                 </div>
                 <div className="form-group">
                   <label>Mecânico/Produtivo</label>
@@ -4419,6 +4482,49 @@ const Pernambucana = ({ onBackToGateway }) => {
       })()}
 
       {/* Duplicate Checker Modal */}
+      {descontoModal && (
+        <div className="modal show">
+          <div className="modal-backdrop" onClick={() => !aplicandoDescontos && setDescontoModal(false)}></div>
+          <div className="modal-form-card glass" style={{ zIndex: 10, width: 'min(900px, 95vw)', maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
+            <div className="modal-header">
+              <h3>Abater descontos dos serviços antigos</h3>
+              <button className="close" type="button" onClick={() => !aplicandoDescontos && setDescontoModal(false)}>×</button>
+            </div>
+            <p style={{ margin: '0 0 12px', color: 'var(--muted)' }}>
+              Estes serviços têm desconto, mas o Valor Total ainda está bruto (quantidade × valor unitário).
+              O total passa a ser o líquido e as parcelas a prazo ainda não recebidas são recalculadas.
+              {descontosPendentes.manuais > 0 && ` ${descontosPendentes.manuais} serviço(s) com desconto têm um total digitado à mão que não bate com a conta e ficaram de fora.`}
+            </p>
+            <div style={{ overflow: 'auto', flex: 1 }}>
+              <table className="table">
+                <thead>
+                  <tr><th>Data</th><th>OS</th><th>Cliente</th><th>Qtd × Unit.</th><th>Desconto</th><th>Total atual</th><th>Novo total</th></tr>
+                </thead>
+                <tbody>
+                  {descontosPendentes.aplicar.map(({ s, de, para }) => (
+                    <tr key={s.id}>
+                      <td>{s.data ? s.data.split('-').reverse().join('/') : '-'}</td>
+                      <td>{s.os || '-'}</td>
+                      <td>{s.cliente || '-'}</td>
+                      <td>{s.qtd || 1} × {fmtMoney.format(s.valorUnitario || 0)}</td>
+                      <td>{fmtMoney.format(s.desconto || 0)}</td>
+                      <td>{fmtMoney.format(de)}</td>
+                      <td><strong>{fmtMoney.format(para)}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
+              <button className="btn outline" type="button" disabled={aplicandoDescontos} onClick={() => setDescontoModal(false)}>Cancelar</button>
+              <button className="btn primary" type="button" disabled={aplicandoDescontos} onClick={aplicarDescontosAntigos}>
+                Recalcular {descontosPendentes.aplicar.length} serviço(s)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {duplicateModal && (
         <div className="modal show">
           <div className="modal-backdrop" onClick={() => setDuplicateModal(false)}></div>
