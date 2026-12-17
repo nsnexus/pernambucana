@@ -179,7 +179,7 @@ const Pernambucana = ({ onBackToGateway }) => {
   const { currentUser } = useAuth();
   const {
     allServicos: rawServicos, allCompras: rawCompras, allBoletos: rawBoletos, allRecebiveis: rawRecebiveis, loading,
-    addServico, updateServico, deleteServico,
+    addServico, updateServico, deleteServico, abaterDescontosEmLote,
     addCompra, updateCompra, deleteCompra,
     addBoleto, updateBoleto, deleteBoleto,
     toggleRecebivel, updateRecebivel, deleteRecebivel, deleteRecebiveisEmLote, marcarRecebiveisEmLote, atualizarTitularRecebiveisEmLote, baixarRecebiveisVencidosAteMes7, normalizeSector, enableRawQueries
@@ -356,6 +356,7 @@ const Pernambucana = ({ onBackToGateway }) => {
   const [duplicateModal, setDuplicateModal] = useState(false);
   const [descontoModal, setDescontoModal] = useState(false);
   const [aplicandoDescontos, setAplicandoDescontos] = useState(false);
+  const [descontoDesde, setDescontoDesde] = useState('');
   const [duplicateTab, setDuplicateTab] = useState('servicos');
   const [selectedDuplicates, setSelectedDuplicates] = useState([]);
 
@@ -1087,44 +1088,49 @@ const Pernambucana = ({ onBackToGateway }) => {
 
   // Serviços antigos com desconto cujo total ainda está bruto (qtd × unitário).
   const descontosPendentes = useMemo(() => {
-    const aplicar = [];
+    const todos = [];
     let manuais = 0;
     for (const s of rawServicos) {
       const sit = situacaoDesconto(s);
-      if (sit.status === 'aplicar') aplicar.push({ s, de: sit.de, para: sit.para });
+      if (sit.status === 'aplicar') todos.push({ s, de: sit.de, para: sit.para });
       else if (sit.status === 'manual') manuais++;
     }
-    aplicar.sort((a, b) => String(b.s.data || '').localeCompare(String(a.s.data || '')));
-    return { aplicar, manuais };
+    todos.sort((a, b) => String(b.s.data || '').localeCompare(String(a.s.data || '')));
+    return { todos, manuais };
   }, [rawServicos]);
 
+  const descontosSelecionados = useMemo(() => {
+    const aplicar = descontoDesde
+      ? descontosPendentes.todos.filter(x => String(x.s.data || '') >= descontoDesde)
+      : descontosPendentes.todos;
+    let bruto = 0, liquido = 0, suspeitos = 0, daPlanilha = 0;
+    const porAno = {};
+    for (const { s, de, para } of aplicar) {
+      bruto += de; liquido += para;
+      const d = parseFloat(s.desconto) || 0;
+      // Desconto igual ao material ou à comissão costuma ser coluna trocada na importação.
+      if (Math.abs(d - (parseFloat(s.material) || 0)) < 0.01 || Math.abs(d - (parseFloat(s.valorProdutivo) || 0)) < 0.01) suspeitos++;
+      if (s.sheetKey) daPlanilha++;
+      const ano = String(s.data || '').slice(0, 4) || 'sem data';
+      porAno[ano] = (porAno[ano] || 0) + 1;
+    }
+    return { aplicar, bruto, liquido, suspeitos, daPlanilha, porAno };
+  }, [descontosPendentes, descontoDesde]);
+
   const aplicarDescontosAntigos = async () => {
-    const lista = descontosPendentes.aplicar;
+    const lista = descontosSelecionados.aplicar;
     if (lista.length === 0 || isSubmittingRef.current) return;
     isSubmittingRef.current = true;
     setAplicandoDescontos(true);
-    const avisos = [];
-    let feitos = 0;
     try {
-      for (let i = 0; i < lista.length; i++) {
-        const { s, para } = lista[i];
-        setProgressModal({
-          open: true,
-          title: 'Abatendo descontos',
-          current: i + 1,
-          total: lista.length,
-          message: `Atualizando serviço ${i + 1} de ${lista.length}...`,
-          subMessage: 'Por favor, aguarde a gravação no banco.'
-        });
-        const res = await updateServico(s.id, { valorTotal: para });
-        feitos++;
-        if (res?.aviso) avisos.push(`OS ${s.os || '-'} (${s.cliente || 'sem cliente'}): ${res.aviso}`);
-      }
+      setProgressModal({ open: true, title: 'Abatendo descontos', current: 0, total: lista.length, message: 'Gravando em lote...', subMessage: 'Leva poucos segundos.' });
+      await abaterDescontosEmLote(lista.map(({ s, de, para }) => ({ id: s.id, de, para })), (feito, total) => {
+        setProgressModal(prev => ({ ...prev, current: feito, total, message: `Gravando ${feito} de ${total}...` }));
+      });
       setDescontoModal(false);
-      triggerToast(`${feitos} serviço(s) recalculados com o desconto.`);
-      if (avisos.length) alert(avisos.join('\n'));
+      triggerToast(`${lista.length} serviço(s) recalculados com o desconto.`);
     } catch (err) {
-      alert(`Parou no item ${feitos + 1}: ${err.message}. ${feitos} já foram atualizados; abra de novo para continuar.`);
+      alert(`Erro ao gravar: ${err.message}. Os lotes já gravados ficaram salvos; abra de novo para continuar.`);
     } finally {
       setAplicandoDescontos(false);
       isSubmittingRef.current = false;
@@ -2497,9 +2503,9 @@ const Pernambucana = ({ onBackToGateway }) => {
             <IconSearch /> Checar Duplicados
           </button>
         )}
-        {activeTab === 'servicos' && currentUser?.isAdmin && descontosPendentes.aplicar.length > 0 && (
+        {activeTab === 'servicos' && currentUser?.isAdmin && descontosPendentes.todos.length > 0 && (
           <button className="btn warning sm" onClick={() => setDescontoModal(true)} title="Serviços antigos com desconto que ainda não foi abatido do valor total">
-            Abater descontos ({descontosPendentes.aplicar.length})
+            Abater descontos ({descontosPendentes.todos.length})
           </button>
         )}
         {activeTab === 'servicos' && <button className="btn primary sm" onClick={openAddServico}><IconPlus /> Novo</button>}
@@ -4492,16 +4498,30 @@ const Pernambucana = ({ onBackToGateway }) => {
             </div>
             <p style={{ margin: '0 0 12px', color: 'var(--muted)' }}>
               Estes serviços têm desconto, mas o Valor Total ainda está bruto (quantidade × valor unitário).
-              O total passa a ser o líquido e as parcelas a prazo ainda não recebidas são recalculadas.
+              O total passa a ser o líquido e as parcelas a prazo ainda não recebidas são reajustadas; as já recebidas não mudam.
               {descontosPendentes.manuais > 0 && ` ${descontosPendentes.manuais} serviço(s) com desconto têm um total digitado à mão que não bate com a conta e ficaram de fora.`}
             </p>
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12 }}>
+              <div className="form-group" style={{ margin: 0 }}>
+                <label>Só serviços a partir de</label>
+                <input type="date" value={descontoDesde} onChange={e => setDescontoDesde(e.target.value)} />
+              </div>
+              <div style={{ fontSize: 14, lineHeight: 1.5 }}>
+                <div><strong>{descontosSelecionados.aplicar.length}</strong> serviço(s) · faturamento {fmtMoney.format(descontosSelecionados.bruto)} → <strong>{fmtMoney.format(descontosSelecionados.liquido)}</strong> (−{fmtMoney.format(descontosSelecionados.bruto - descontosSelecionados.liquido)})</div>
+                <div>Por ano: {Object.entries(descontosSelecionados.porAno).sort().map(([a, n]) => `${a}: ${n}`).join(' · ') || '-'}</div>
+                <div>Vindos da planilha da Retífica: {descontosSelecionados.daPlanilha}</div>
+                {descontosSelecionados.suspeitos > 0 && (
+                  <div style={{ color: '#dc2626' }}>Atenção: em {descontosSelecionados.suspeitos} deles o desconto é igual ao material ou à comissão — pode ser coluna trocada na importação. Confira antes.</div>
+                )}
+              </div>
+            </div>
             <div style={{ overflow: 'auto', flex: 1 }}>
               <table className="table">
                 <thead>
                   <tr><th>Data</th><th>OS</th><th>Cliente</th><th>Qtd × Unit.</th><th>Desconto</th><th>Total atual</th><th>Novo total</th></tr>
                 </thead>
                 <tbody>
-                  {descontosPendentes.aplicar.map(({ s, de, para }) => (
+                  {descontosSelecionados.aplicar.slice(0, 300).map(({ s, de, para }) => (
                     <tr key={s.id}>
                       <td>{s.data ? s.data.split('-').reverse().join('/') : '-'}</td>
                       <td>{s.os || '-'}</td>
@@ -4514,11 +4534,12 @@ const Pernambucana = ({ onBackToGateway }) => {
                   ))}
                 </tbody>
               </table>
+              {descontosSelecionados.aplicar.length > 300 && <p style={{ color: 'var(--muted)' }}>Mostrando os 300 mais recentes de {descontosSelecionados.aplicar.length}.</p>}
             </div>
             <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
               <button className="btn outline" type="button" disabled={aplicandoDescontos} onClick={() => setDescontoModal(false)}>Cancelar</button>
-              <button className="btn primary" type="button" disabled={aplicandoDescontos} onClick={aplicarDescontosAntigos}>
-                Recalcular {descontosPendentes.aplicar.length} serviço(s)
+              <button className="btn primary" type="button" disabled={aplicandoDescontos || descontosSelecionados.aplicar.length === 0} onClick={aplicarDescontosAntigos}>
+                Recalcular {descontosSelecionados.aplicar.length} serviço(s)
               </button>
             </div>
           </div>

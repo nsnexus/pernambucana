@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
-import { collection, onSnapshot, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { collection, onSnapshot, doc, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import { db, useAuth } from './AuthContext';
 
 const DataContext = createContext();
@@ -879,6 +879,35 @@ export const DataProvider = ({ children }) => {
     await deleteDoc(doc(db, 'p_recebiveis', id));
   };
 
+  // Abate o desconto de vários serviços de uma vez, com gravação em lote.
+  // itens: [{ id, de, para }]. Parcelas a prazo já recebidas não mudam; as
+  // pendentes são reajustadas na mesma proporção do novo total.
+  const abaterDescontosEmLote = async (itens, onProgress) => {
+    const agora = new Date().toISOString();
+    const ops = [];
+    const meses = new Set();
+    for (const { id, de, para } of itens) {
+      ops.push([doc(db, 'servicos', id), { valorTotal: para, atualizadoEm: agora }]);
+      const s = servicos.find(x => x.id === id);
+      if (s?.data) meses.add(s.data);
+      const fator = de > 0 ? para / de : 1;
+      for (const r of recebiveis) {
+        if (r.servicoId !== id) continue;
+        const patch = { valorTotalOS: para };
+        if (r.status !== 'Recebido') patch.valorParcela = Math.round((parseFloat(r.valorParcela) || 0) * fator * 100) / 100;
+        ops.push([doc(db, 'p_recebiveis', r.id), patch]);
+      }
+    }
+    const LOTE = 450;
+    for (let i = 0; i < ops.length; i += LOTE) {
+      const batch = writeBatch(db);
+      for (const [ref, data] of ops.slice(i, i + LOTE)) batch.set(ref, data, { merge: true });
+      await batch.commit();
+      if (onProgress) onProgress(Math.min(i + LOTE, ops.length), ops.length);
+    }
+    for (const d of meses) triggerConsolidationUpdate(d);
+  };
+
   const deleteRecebiveisEmLote = async (ids) => {
     await Promise.all((ids || []).map(id => deleteDoc(doc(db, 'p_recebiveis', id))));
   };
@@ -1198,6 +1227,7 @@ export const DataProvider = ({ children }) => {
     hasData,
     addServico,
     updateServico,
+    abaterDescontosEmLote,
     deleteServico,
     addCompra,
     updateCompra,
