@@ -4401,6 +4401,14 @@ const Pernambucana = ({ onBackToGateway }) => {
         const ehCompras = retificaAba === 'compras';
         const nSel = retificaFila.filter(p => retificaSel.has(p.id)).length;
         const todosVisiveisSel = visiveis.length > 0 && visiveis.every(p => retificaSel.has(p.id));
+        const osNaBase = new Map();
+        const listaBaseOs = ehCompras ? allCompras : allServicos;
+        for (const r of listaBaseOs) {
+          const k = String(ehCompras ? (r.numOS || '') : (r.os || '')).trim().toLowerCase();
+          if (!k) continue;
+          if (!osNaBase.has(k)) osNaBase.set(k, []);
+          osNaBase.get(k).push(r);
+        }
         return (
         <div className="modal show">
           <div className="modal-backdrop" onClick={() => !isImporting && fecharRetifica()}></div>
@@ -4472,6 +4480,11 @@ const Pernambucana = ({ onBackToGateway }) => {
                           const it = itemRetifica(p);
                           const sel = retificaSel.has(p.id);
                           const ro = !ehPendentes;
+                          const osKey = String(ehCompras ? (it.numOS || '') : (it.os || '')).trim().toLowerCase();
+                          const osExistentes = osKey ? (osNaBase.get(osKey) || []) : [];
+                          const osTooltip = osExistentes.length > 0
+                            ? `OS já cadastrada no sistema (${osExistentes.length}x):\n` + osExistentes.slice(0, 4).map(x => `• ${formatDateBR(x.data)} — ${ehCompras ? (x.fornecedor || '-') : (x.cliente || '-')} (${fmtMoney.format(ehCompras ? x.valorProduto : x.valorTotal)})`).join('\n')
+                            : '';
                           const numInput = (field, w = 90) => (
                             <input type="number" step="0.01" disabled={ro} value={it[field] ?? 0} onChange={e => editarRetificaItem(p, { [field]: parseFloat(e.target.value) || 0 })} onBlur={() => salvarRetificaItem(p)} className="ag-grid-input" style={{ width: w }} />
                           );
@@ -4494,7 +4507,29 @@ const Pernambucana = ({ onBackToGateway }) => {
                               </td>
                               <td>{ehCompras ? txtInput('fornecedor', 150) : txtInput('cliente', 150)}</td>
                               <td>{txtInput('descricao', 200)}</td>
-                              <td>{ehCompras ? txtInput('numOS', 80) : txtInput('os', 80)}</td>
+                              <td>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                  {ehCompras ? txtInput('numOS', 80) : txtInput('os', 80)}
+                                  {osExistentes.length > 0 && (
+                                    <span
+                                      title={osTooltip}
+                                      style={{
+                                        fontSize: '10px',
+                                        fontWeight: 700,
+                                        color: '#f59e0b',
+                                        background: 'rgba(245, 158, 11, 0.14)',
+                                        padding: '1px 5px',
+                                        borderRadius: '4px',
+                                        whiteSpace: 'nowrap',
+                                        cursor: 'help',
+                                        width: 'fit-content'
+                                      }}
+                                    >
+                                      ⚠ OS já existe ({osExistentes.length})
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
                               {!ehCompras && <td>{numInput('qtd', 60)}</td>}
                               {!ehCompras && <td>{numInput('valorUnitario')}</td>}
                               <td>{ehCompras ? numInput('valorOS') : numInput('valorTotal')}</td>

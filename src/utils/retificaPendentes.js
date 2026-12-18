@@ -9,6 +9,7 @@ import {
   collection, doc, getDocs, onSnapshot, query, where, writeBatch, updateDoc, getCountFromServer,
 } from 'firebase/firestore';
 import { db } from '../context/AuthContext';
+import { chaveServico, chaveCompra } from './retificaSheet';
 
 export const PENDENTES_COL = 'retifica_pendentes';
 
@@ -27,19 +28,21 @@ const hash = (s) => fnv(s, 0x811c9dc5) + fnv(s, 0x9747b28c);
 // diferencia cada uma delas.
 export const idPendente = (aba, sheetKey, ocorrencia) => `${aba}_${hash(`${sheetKey}#${ocorrencia}`)}`;
 
-// Chaves (sheetKey#ocorrência) do que já está na base. Itens antigos, gravados
-// antes da fila existir, não têm sheetOcorrencia: numera na ordem em que aparecem.
-const chavesDaBase = (base) => {
+// Chaves (sheetKey#ocorrência) do que já está na base. Para itens antigos ou
+// lançados manualmente/Excel (sem sheetKey), calcula a chave equivalente a partir
+// dos dados do registro para evitar reimportar lançamentos idênticos.
+const chavesDaBase = (base, aba) => {
   const legado = new Map();
   const chaves = new Set();
   for (const x of base) {
-    if (!x.sheetKey) continue;
+    const key = x.sheetKey || (aba === 'compras' ? chaveCompra(x) : chaveServico(x));
+    if (!key) continue;
     let n = x.sheetOcorrencia;
     if (n == null) {
-      n = legado.get(x.sheetKey) || 0;
-      legado.set(x.sheetKey, n + 1);
+      n = legado.get(key) || 0;
+      legado.set(key, n + 1);
     }
-    chaves.add(`${x.sheetKey}#${n}`);
+    chaves.add(`${key}#${n}`);
   }
   return chaves;
 };
@@ -49,7 +52,7 @@ const chavesDaBase = (base) => {
 // `confirmar(n)` (opcional) é chamado antes de gravar; se devolver false, nada
 // é gravado.
 export const sincronizarPendentes = async ({ aba, parsed, base, usuario, confirmar }) => {
-  const naBase = chavesDaBase(base);
+  const naBase = chavesDaBase(base, aba);
 
   const snap = await getDocs(query(collection(db, PENDENTES_COL), where('aba', '==', aba)));
   const naFila = new Set();
@@ -99,7 +102,11 @@ export const ouvirPendentes = (aba, status, cb, onErr) =>
     (snap) => {
       const list = [];
       snap.forEach((d) => list.push(d.data()));
-      list.sort((a, b) => String(a.item?.data || '').localeCompare(String(b.item?.data || '')));
+      list.sort((a, b) => {
+        const cmp = String(b.item?.data || '').localeCompare(String(a.item?.data || ''));
+        if (cmp !== 0) return cmp;
+        return String(b.puxadoEm || '').localeCompare(String(a.puxadoEm || ''));
+      });
       cb(list);
     },
     onErr

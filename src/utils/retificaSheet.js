@@ -90,10 +90,10 @@ const ehPrazo = (v) => norm(v).includes('prazo');
 
 // Chave estável por linha da planilha, usada para não reimportar o que já foi
 // carregado no sistema.
-const chaveServico = (o) =>
+export const chaveServico = (o) =>
   [paraDataISO(o.data), norm(o.os), norm(o.cliente), norm(o.descricao), Number(o.valorTotal || 0).toFixed(2)].join('|');
 
-const chaveCompra = (o) =>
+export const chaveCompra = (o) =>
   [paraDataISO(o.data), norm(o.fornecedor), norm(o.descricao), norm(o.numOS), Number(o.valorProduto || 0).toFixed(2)].join('|');
 
 // ── Mapeamento de colunas pelo nome do cabeçalho ──
