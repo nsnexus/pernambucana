@@ -255,6 +255,7 @@ const Pernambucana = ({ onBackToGateway }) => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [deptFilter, setDeptFilter] = useState('all'); // Sector filter for the dashboard and lists
   const [titularFilter, setTitularFilter] = useState('all');
+  const [tipoServicoFilter, setTipoServicoFilter] = useState('all');
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -273,9 +274,9 @@ const Pernambucana = ({ onBackToGateway }) => {
     setSelectedCompras([]);
     setSelectedBoletos([]);
     setSelectedRecebiveis([]);
-  }, [activeTab, monthFilter, yearFilter, dayFilter, searchQuery, statusFilter, deptFilter]);
+  }, [activeTab, monthFilter, yearFilter, dayFilter, searchQuery, statusFilter, deptFilter, tipoServicoFilter]);
 
-  useEffect(() => { setValidadoFilter('all'); }, [activeTab]);
+  useEffect(() => { setValidadoFilter('all'); setTipoServicoFilter('all'); }, [activeTab]);
 
 
   // Toast
@@ -683,8 +684,28 @@ const Pernambucana = ({ onBackToGateway }) => {
     return titularVal === titularFilter;
   };
 
+  const tiposServicoList = useMemo(() => {
+    const mapa = new Map();
+    allServicos.forEach(s => {
+      if (deptFilter !== 'all' && normalizeSector(s.setor) !== deptFilter) return;
+      const val = String(s.tipoServico || '').trim();
+      if (!val) return;
+      const key = val.toLowerCase();
+      if (!mapa.has(key)) mapa.set(key, val);
+    });
+    return [...mapa.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [allServicos, deptFilter, normalizeSector]);
+
   const filteredServicos = useMemo(() => filterList(allServicos, (s) => {
     if (!matchesTitularFilter(s.titularNota)) return false;
+    if (tipoServicoFilter !== 'all') {
+      const tipoAtual = String(s.tipoServico || '').trim();
+      if (tipoServicoFilter === '__sem__') {
+        if (tipoAtual) return false;
+      } else if (tipoAtual.toLowerCase() !== tipoServicoFilter.toLowerCase()) {
+        return false;
+      }
+    }
     const ehPrazo = String(s.pagamento || '').toLowerCase().includes('prazo');
     if (formaCompraFilter !== 'all') {
       if (formaCompraFilter === 'prazo' && !ehPrazo) return false;
@@ -693,7 +714,7 @@ const Pernambucana = ({ onBackToGateway }) => {
     if (validadoFilter === 'all') return true;
     if (!ehPrazo) return false; // filtro de validação só faz sentido em venda a prazo
     return validadoFilter === 'validados' ? !!s.vendaValidada : !s.vendaValidada;
-  }), [allServicos, monthFilter, yearFilter, dayFilter, searchQuery, deptFilter, currentUser, validadoFilter, formaCompraFilter, titularFilter]);
+  }), [allServicos, monthFilter, yearFilter, dayFilter, searchQuery, deptFilter, currentUser, validadoFilter, formaCompraFilter, titularFilter, tipoServicoFilter]);
   const filteredCompras = useMemo(() => filterList(allCompras, (item) => {
     if (formaCompraFilter === 'all') return true;
     const ehPrazo = String(item.formaCompra || '').toLowerCase().includes('prazo');
@@ -2413,6 +2434,19 @@ const Pernambucana = ({ onBackToGateway }) => {
         </label>
       )}
 
+      {activeTab === 'servicos' && (
+        <label>
+          Tipo de Serviço
+          <select value={tipoServicoFilter} onChange={(e) => setTipoServicoFilter(e.target.value)}>
+            <option value="all">Todos</option>
+            {tiposServicoList.map(t => (
+              <option key={t} value={t}>{t}</option>
+            ))}
+            <option value="__sem__">Sem tipo</option>
+          </select>
+        </label>
+      )}
+
       {['boletos', 'servicos', 'recebiveis'].includes(activeTab) && (
         <label>
           Empresa
@@ -2763,6 +2797,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                     {monthFilter !== 'all' ? ` | Mês: ${MONTHS[parseInt(monthFilter) - 1]}` : ''}
                     {dayFilter !== 'all' ? ` | Dia: ${dayFilter}` : ''}
                     {deptFilter !== 'all' ? ` | Setor: ${DEPT_LABELS[deptFilter] || deptFilter}` : ''}
+                    {tipoServicoFilter !== 'all' ? ` | Tipo: ${tipoServicoFilter === '__sem__' ? 'Sem tipo' : tipoServicoFilter}` : ''}
                     {titularFilter !== 'all' ? ` | Empresa: ${titularFilter === '__sem__' ? 'Sem empresa' : titularFilter}` : ''}
                     {searchQuery ? ` | Busca: "${searchQuery}"` : ''}
                   </p>
@@ -3539,6 +3574,7 @@ const Pernambucana = ({ onBackToGateway }) => {
                     {monthFilter !== 'all' ? ` | Mês: ${MONTHS[parseInt(monthFilter) - 1]}` : ''}
                     {dayFilter !== 'all' ? ` | Dia: ${dayFilter}` : ''}
                     {deptFilter !== 'all' ? ` | Setor: ${DEPT_LABELS[deptFilter] || deptFilter}` : ''}
+                    {tipoServicoFilter !== 'all' ? ` | Tipo: ${tipoServicoFilter === '__sem__' ? 'Sem tipo' : tipoServicoFilter}` : ''}
                     {titularFilter !== 'all' ? ` | Empresa: ${titularFilter === '__sem__' ? 'Sem empresa' : titularFilter}` : ''}
                     {searchQuery ? ` | Busca: "${searchQuery}"` : ''}
                   </p>
